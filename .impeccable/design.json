@@ -1,0 +1,403 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-28T01:33:51Z",
+  "title": "Design System: 拾作",
+  "extensions": {
+    "colorMeta": {
+      "green": {
+        "displayName": "玉绿",
+        "role": "primary",
+        "tonalRamp": [
+          "oklch(15% 0.0288 174.69)",
+          "oklch(26% 0.0548 174.69)",
+          "oklch(38% 0.0797 174.69)",
+          "oklch(49% 0.0961 174.69)",
+          "oklch(61% 0.0903 174.69)",
+          "oklch(72% 0.0692 174.69)",
+          "oklch(84% 0.0432 174.69)",
+          "oklch(95% 0.0154 174.69)"
+        ]
+      },
+      "sea": {
+        "displayName": "深海绿",
+        "role": "primary",
+        "tonalRamp": [
+          "oklch(15% 0.0265 173.41)",
+          "oklch(26% 0.0503 173.41)",
+          "oklch(38% 0.0732 173.41)",
+          "oklch(49% 0.0882 173.41)",
+          "oklch(61% 0.0829 173.41)",
+          "oklch(72% 0.0635 173.41)",
+          "oklch(84% 0.0397 173.41)",
+          "oklch(95% 0.0141 173.41)"
+        ]
+      },
+      "tint": {
+        "displayName": "浅薄荷绿",
+        "role": "primary",
+        "tonalRamp": [
+          "oklch(15% 0.0081 176.31)",
+          "oklch(26% 0.0154 176.31)",
+          "oklch(38% 0.0224 176.31)",
+          "oklch(49% 0.0270 176.31)",
+          "oklch(61% 0.0254 176.31)",
+          "oklch(72% 0.0194 176.31)",
+          "oklch(84% 0.0121 176.31)",
+          "oklch(95% 0.0043 176.31)"
+        ]
+      },
+      "like": {
+        "displayName": "玫瑰红",
+        "role": "secondary",
+        "tonalRamp": [
+          "oklch(15% 0.0512 15.31)",
+          "oklch(26% 0.0973 15.31)",
+          "oklch(38% 0.1417 15.31)",
+          "oklch(49% 0.1707 15.31)",
+          "oklch(61% 0.1605 15.31)",
+          "oklch(72% 0.1229 15.31)",
+          "oklch(84% 0.0768 15.31)",
+          "oklch(95% 0.0273 15.31)"
+        ]
+      },
+      "ink": {
+        "displayName": "墨绿黑",
+        "role": "neutral",
+        "tonalRamp": [
+          "oklch(15% 0.0088 202.84)",
+          "oklch(26% 0.0167 202.84)",
+          "oklch(38% 0.0242 202.84)",
+          "oklch(49% 0.0292 202.84)",
+          "oklch(61% 0.0275 202.84)",
+          "oklch(72% 0.0210 202.84)",
+          "oklch(84% 0.0131 202.84)",
+          "oklch(95% 0.0047 202.84)"
+        ]
+      },
+      "dim": {
+        "displayName": "蓝灰",
+        "role": "neutral",
+        "tonalRamp": [
+          "oklch(15% 0.0083 202.89)",
+          "oklch(26% 0.0157 202.89)",
+          "oklch(38% 0.0228 202.89)",
+          "oklch(49% 0.0275 202.89)",
+          "oklch(61% 0.0259 202.89)",
+          "oklch(72% 0.0198 202.89)",
+          "oklch(84% 0.0124 202.89)",
+          "oklch(95% 0.0044 202.89)"
+        ]
+      },
+      "quiet": {
+        "displayName": "灰绿",
+        "role": "neutral",
+        "tonalRamp": [
+          "oklch(15% 0.0079 203.21)",
+          "oklch(26% 0.0149 203.21)",
+          "oklch(38% 0.0218 203.21)",
+          "oklch(49% 0.0262 203.21)",
+          "oklch(61% 0.0246 203.21)",
+          "oklch(72% 0.0189 203.21)",
+          "oklch(84% 0.0118 203.21)",
+          "oklch(95% 0.0042 203.21)"
+        ]
+      },
+      "paper": {
+        "displayName": "白色",
+        "role": "neutral",
+        "tonalRamp": [
+          "oklch(15% 0.0000 0.00)",
+          "oklch(26% 0.0000 0.00)",
+          "oklch(38% 0.0000 0.00)",
+          "oklch(49% 0.0000 0.00)",
+          "oklch(61% 0.0000 0.00)",
+          "oklch(72% 0.0000 0.00)",
+          "oklch(84% 0.0000 0.00)",
+          "oklch(95% 0.0000 0.00)"
+        ]
+      },
+      "wash": {
+        "displayName": "浅海绿",
+        "role": "neutral",
+        "tonalRamp": [
+          "oklch(15% 0.0028 171.80)",
+          "oklch(26% 0.0053 171.80)",
+          "oklch(38% 0.0078 171.80)",
+          "oklch(49% 0.0093 171.80)",
+          "oklch(61% 0.0088 171.80)",
+          "oklch(72% 0.0067 171.80)",
+          "oklch(84% 0.0042 171.80)",
+          "oklch(95% 0.0015 171.80)"
+        ]
+      },
+      "soft": {
+        "displayName": "雾白",
+        "role": "neutral",
+        "tonalRamp": [
+          "oklch(15% 0.0013 179.74)",
+          "oklch(26% 0.0025 179.74)",
+          "oklch(38% 0.0037 179.74)",
+          "oklch(49% 0.0044 179.74)",
+          "oklch(61% 0.0042 179.74)",
+          "oklch(72% 0.0032 179.74)",
+          "oklch(84% 0.0020 179.74)",
+          "oklch(95% 0.0007 179.74)"
+        ]
+      },
+      "line": {
+        "displayName": "分隔线灰",
+        "role": "neutral",
+        "tonalRamp": [
+          "oklch(15% 0.0028 171.78)",
+          "oklch(26% 0.0054 171.78)",
+          "oklch(38% 0.0078 171.78)",
+          "oklch(49% 0.0094 171.78)",
+          "oklch(61% 0.0089 171.78)",
+          "oklch(72% 0.0068 171.78)",
+          "oklch(84% 0.0042 171.78)",
+          "oklch(95% 0.0015 171.78)"
+        ]
+      },
+      "badge": {
+        "displayName": "深色衬底",
+        "role": "neutral",
+        "tonalRamp": [
+          "oklch(15% 0.0081 195.36)",
+          "oklch(26% 0.0153 195.36)",
+          "oklch(38% 0.0223 195.36)",
+          "oklch(49% 0.0269 195.36)",
+          "oklch(61% 0.0253 195.36)",
+          "oklch(72% 0.0193 195.36)",
+          "oklch(84% 0.0121 195.36)",
+          "oklch(95% 0.0043 195.36)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "主标题",
+        "purpose": "当前分类"
+      },
+      "dialog-title": {
+        "displayName": "弹窗标题",
+        "purpose": "详情和工具面板"
+      },
+      "title": {
+        "displayName": "作品名",
+        "purpose": "封面下的标题"
+      },
+      "body": {
+        "displayName": "正文",
+        "purpose": "说明和表单内容"
+      },
+      "action": {
+        "displayName": "操作",
+        "purpose": "导航与按钮"
+      },
+      "meta": {
+        "displayName": "附属信息",
+        "purpose": "日期、类型和大小"
+      },
+      "brand": {
+        "displayName": "标识",
+        "purpose": "标识"
+      },
+      "brand-compact": {
+        "displayName": "紧凑标识",
+        "purpose": "紧凑标识"
+      },
+      "empty-title": {
+        "displayName": "空状态",
+        "purpose": "空状态"
+      },
+      "file-title": {
+        "displayName": "文件名",
+        "purpose": "文件名"
+      },
+      "auxiliary": {
+        "displayName": "工具栏",
+        "purpose": "工具栏"
+      },
+      "keycap": {
+        "displayName": "快捷键标记",
+        "purpose": "快捷键标记"
+      }
+    },
+    "shadows": [
+      {
+        "name": "cover-hover",
+        "value": "0 5px 15px #17171717",
+        "purpose": "悬停封面"
+      },
+      {
+        "name": "tray",
+        "value": "0 2px 7px #1717170d",
+        "purpose": "侧栏续作台"
+      },
+      {
+        "name": "dialog",
+        "value": "0 18px 70px #18181830,0 4px 16px #18181814",
+        "purpose": "弹窗"
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease",
+        "value": "cubic-bezier(.16,1,.3,1)",
+        "purpose": "封面、弹窗和临时提示"
+      },
+      {
+        "name": "control",
+        "value": "160ms",
+        "purpose": "按钮颜色和阴影"
+      },
+      {
+        "name": "stack",
+        "value": "250ms",
+        "purpose": "展开衬片"
+      },
+      {
+        "name": "dialog",
+        "value": "180ms",
+        "purpose": "打开弹窗"
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "min-width",
+        "value": "1440px"
+      },
+      {
+        "name": "max-width",
+        "value": "1140px"
+      },
+      {
+        "name": "max-width",
+        "value": "1000px"
+      },
+      {
+        "name": "max-width",
+        "value": "953px"
+      },
+      {
+        "name": "max-height",
+        "value": "735px"
+      },
+      {
+        "name": "max-height",
+        "value": "630px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "主按钮",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "将当前文件加入续作台。",
+      "html": "<button class=\"ds-button-primary\"><svg aria-hidden=\"true\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 5v14M5 12h14\"/></svg>加入续作台</button>",
+      "css": ".ds-button-primary{font:500 14px/1.5 -apple-system, BlinkMacSystemFont, \"PingFang SC\", \"Helvetica Neue\", sans-serif;color:var(--ink,#172e30);background:transparent;display:inline-flex;gap:8px;align-items:center;justify-content:center;font-weight:500;white-space:nowrap;padding:0;border:0;transition:background .16s,color .16s,box-shadow .16s;cursor:pointer;font-variant-numeric:tabular-nums}.ds-button-primary:focus-visible{outline:3px solid #208878;outline-offset:2px}.ds-button-primary:disabled{opacity:.35;cursor:default}.ds-button-primary:not(:disabled):active{opacity:.74}.ds-button-primary{font-size:14px;min-height:39px;border-radius:9px;padding:0 16px;color:white;background:var(--green,#007762)}.ds-button-primary:hover{background:#006150}@media(prefers-reduced-motion:reduce){.ds-button-primary,.ds-button-primary *,.ds-button-primary *::before,.ds-button-primary *::after{transition:none}}"
+    },
+    {
+      "name": "次按钮",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "复制已选文件。",
+      "html": "<button class=\"ds-button-secondary\"><svg aria-hidden=\"true\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M10 8h9q2 0 2 2v9q0 2-2 2h-9q-2 0-2-2v-9q0-2 2-2ZM15 5q0-2-2-2H5Q3 3 3 5v8q0 2 2 2\"/></svg>复制文件</button>",
+      "css": ".ds-button-secondary{font:500 14px/1.5 -apple-system, BlinkMacSystemFont, \"PingFang SC\", \"Helvetica Neue\", sans-serif;color:var(--ink,#172e30);background:transparent;display:inline-flex;gap:8px;align-items:center;justify-content:center;font-weight:500;white-space:nowrap;padding:0;border:0;transition:background .16s,color .16s,box-shadow .16s;cursor:pointer;font-variant-numeric:tabular-nums}.ds-button-secondary:focus-visible{outline:3px solid #208878;outline-offset:2px}.ds-button-secondary:disabled{opacity:.35;cursor:default}.ds-button-secondary:not(:disabled):active{opacity:.74}.ds-button-secondary{font-size:14px;min-height:39px;border-radius:9px;padding:0 16px;border:1px solid #cddbd7;color:var(--ink,#172e30);background:white}.ds-button-secondary:hover{border-color:#a2c5bb;background:var(--soft,#f3f7f6);color:var(--sea,#006854)}@media(prefers-reduced-motion:reduce){.ds-button-secondary,.ds-button-secondary *,.ds-button-secondary *::before,.ds-button-secondary *::after{transition:none}}"
+    },
+    {
+      "name": "文字按钮",
+      "kind": "button",
+      "refersTo": "button-plain",
+      "description": "打开资料库设置。",
+      "html": "<button class=\"ds-button-plain\"><svg aria-hidden=\"true\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M10 3 9 5.1 7 6.3 4.5 6 2.4 10l1.8 1.5v2.1l-1.4 1.9L5.2 19l2.1-.4 2.1 1.2.8 2.2h4l.9-2.3 2-1.3 2.4.4 2.1-3.7-1.6-2v-2.2l1.5-1.8-2.3-3.6-2.4.4-1.9-1-1-2.5Z M15.6 12a3.6 3.6 0 1 1-7.2 0 3.6 3.6 0 0 1 7.2 0Z\"/></svg>资料库设置</button>",
+      "css": ".ds-button-plain{font:500 14px/1.5 -apple-system, BlinkMacSystemFont, \"PingFang SC\", \"Helvetica Neue\", sans-serif;color:var(--ink,#172e30);background:transparent;display:inline-flex;gap:8px;align-items:center;justify-content:center;font-weight:500;white-space:nowrap;padding:0;border:0;transition:background .16s,color .16s,box-shadow .16s;cursor:pointer;font-variant-numeric:tabular-nums}.ds-button-plain:focus-visible{outline:3px solid #208878;outline-offset:2px}.ds-button-plain:disabled{opacity:.35;cursor:default}.ds-button-plain:not(:disabled):active{opacity:.74}.ds-button-plain{color:var(--dim,#52696b);padding:6px 8px;border-radius:8px;font-size:13px;gap:10px}.ds-button-plain:hover{color:var(--ink,#172e30);background:var(--soft,#f3f7f6)}@media(prefers-reduced-motion:reduce){.ds-button-plain,.ds-button-plain *,.ds-button-plain *::before,.ds-button-plain *::after{transition:none}}"
+    },
+    {
+      "name": "图标按钮",
+      "kind": "button",
+      "refersTo": "button-icon",
+      "description": "刷新资料库。",
+      "html": "<button class=\"ds-button-icon\" aria-label=\"刷新资料库\"><svg aria-hidden=\"true\" width=\"19\" height=\"19\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M21 4v6h-6M3 20v-6h6m12-4a9 9 0 0 0-16.8-2M3 14a9 9 0 0 0 16.8 2\"/></svg></button>",
+      "css": ".ds-button-icon{font:500 14px/1.5 -apple-system, BlinkMacSystemFont, \"PingFang SC\", \"Helvetica Neue\", sans-serif;color:var(--ink,#172e30);background:transparent;display:inline-flex;gap:8px;align-items:center;justify-content:center;font-weight:500;white-space:nowrap;padding:0;border:0;transition:background .16s,color .16s,box-shadow .16s;cursor:pointer;font-variant-numeric:tabular-nums}.ds-button-icon:focus-visible{outline:3px solid #208878;outline-offset:2px}.ds-button-icon:disabled{opacity:.35;cursor:default}.ds-button-icon:not(:disabled):active{opacity:.74}.ds-button-icon{width:34px;height:34px;border-radius:9px;color:var(--dim,#52696b);flex:none}.ds-button-icon:hover{color:var(--ink,#172e30);background:var(--soft,#f3f7f6)}@media(prefers-reduced-motion:reduce){.ds-button-icon,.ds-button-icon *,.ds-button-icon *::before,.ds-button-icon *::after{transition:none}}"
+    },
+    {
+      "name": "续作台",
+      "kind": "button",
+      "refersTo": "tray",
+      "description": "集中查看已选文件。",
+      "html": "<button class=\"ds-tray\"><svg aria-hidden=\"true\" width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 4h14l3 10v4q0 2-2 2H4q-2 0-2-2v-4ZM2 14h6l2 3h4l2-3h6\"/></svg><span style=\"flex:1;text-align:left\">续作台</span><svg aria-hidden=\"true\" width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m9 6 6 6-6 6\"/></svg></button>",
+      "css": ".ds-tray{font:500 14px/1.5 -apple-system, BlinkMacSystemFont, \"PingFang SC\", \"Helvetica Neue\", sans-serif;color:var(--ink,#172e30);background:transparent;display:inline-flex;gap:8px;align-items:center;justify-content:center;font-weight:500;white-space:nowrap;padding:0;border:0;transition:background .16s,color .16s,box-shadow .16s;cursor:pointer;font-variant-numeric:tabular-nums}.ds-tray:focus-visible{outline:3px solid #208878;outline-offset:2px}.ds-tray:disabled{opacity:.35;cursor:default}.ds-tray:not(:disabled):active{opacity:.74}.ds-tray{width:100%;height:44px;border-radius:11px;gap:12px;padding:0 13px;font-weight:600;justify-content:flex-start;background:#fbfefd;color:var(--sea,#006854);box-shadow:0 2px 7px #1717170d}.ds-tray:hover{background:#e1eeea}@media(prefers-reduced-motion:reduce){.ds-tray,.ds-tray *,.ds-tray *::before,.ds-tray *::after{transition:none}}"
+    },
+    {
+      "name": "搜索",
+      "kind": "input",
+      "refersTo": "search",
+      "description": "按作品、文件或备注搜索。",
+      "html": "<label class=\"ds-search\"><svg aria-hidden=\"true\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M17.3 10.2a7.1 7.1 0 1 1-14.2 0 7.1 7.1 0 0 1 14.2 0ZM15.4 15.4 21 21\"/></svg><input aria-label=\"搜索作品、文件或备注\" placeholder=\"搜索作品、文件或备注\"><kbd>⌘ F</kbd></label>",
+      "css": ".ds-search{display:flex;align-items:center;padding:0 12px;height:37px;width:min(345px,36%);border-radius:10px;gap:9px;color:var(--dim,#52696b);background:#f1f5f4;width:auto;max-width:321px;font:14px/1.5 -apple-system, BlinkMacSystemFont, \"PingFang SC\", \"Helvetica Neue\", sans-serif}.ds-search input{font:inherit;outline:none;background:none;min-width:0;flex:1;border:0;padding:0;color:var(--ink,#172e30);font-size:13.5px}.ds-search input::placeholder{color:var(--quiet,#596f71);opacity:1}.ds-search kbd{font:500 12px/1.3 -apple-system,sans-serif;color:var(--dim,#52696b);white-space:nowrap;letter-spacing:.01em;border:1px solid #d6e1df;padding:1px 5px;background:#fbfdfd;border-radius:5px;font-size:11px}.ds-search:has(input:not(:placeholder-shown)) kbd{display:none}.ds-search:focus-within{outline:2px solid var(--green,#007762);outline-offset:1px}"
+    },
+    {
+      "name": "备注",
+      "kind": "input",
+      "refersTo": "note",
+      "description": "记录版本差异。",
+      "html": "<textarea class=\"ds-note\" rows=\"3\" aria-label=\"备注\" placeholder=\"记下版本差异或下次要改的地方\"></textarea>",
+      "css": ".ds-note{font:14px/1.6 -apple-system, BlinkMacSystemFont, \"PingFang SC\", \"Helvetica Neue\", sans-serif;color:var(--ink,#172e30);width:100%;font-size:14px;line-height:1.6;padding:11px 12px;resize:vertical;min-height:78px;max-height:240px;border:1px solid #d6e3df;border-radius:10px;background:#fcfdfd;width:calc(100% - 26px)}.ds-note::placeholder{color:var(--quiet,#596f71);opacity:1}.ds-note:focus{outline:2px solid var(--green,#007762);outline-offset:1px}"
+    },
+    {
+      "name": "侧栏分类",
+      "kind": "nav",
+      "refersTo": "navigation",
+      "description": "显示当前分类和其他可选分类。",
+      "html": "<nav class=\"ds-rail\" aria-label=\"资料库\"><button class=\"ds-navigation\" aria-current=\"page\"><svg aria-hidden=\"true\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 4h7v7H3z M14 4h7v5h-7z M3 15h7v5H3z M14 13h7v7h-7z\"/></svg>全部作品</button><button class=\"ds-navigation\"><svg aria-hidden=\"true\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 21 3.8 13C-1.2 7.7 6 0 11.2 5.3l.8.8.8-.8C18 0 25.2 7.7 20.2 13Z\"/></svg>我的收藏</button></nav>",
+      "css": ".ds-navigation{font:500 14px/1.5 -apple-system, BlinkMacSystemFont, \"PingFang SC\", \"Helvetica Neue\", sans-serif;color:var(--ink,#172e30);background:transparent;display:inline-flex;gap:8px;align-items:center;justify-content:center;font-weight:500;white-space:nowrap;padding:0;border:0;transition:background .16s,color .16s,box-shadow .16s;cursor:pointer;font-variant-numeric:tabular-nums}.ds-navigation:focus-visible{outline:3px solid #208878;outline-offset:2px}.ds-navigation:disabled{opacity:.35;cursor:default}.ds-navigation:not(:disabled):active{opacity:.74}.ds-rail{background:var(--wash,#edf5f2);padding:12px}.ds-navigation{display:flex;align-items:center;width:100%;justify-content:flex-start;padding:0 14px;gap:12px;color:#364e50;font-size:14px;height:40px;border-radius:10px;margin:2px 0}.ds-navigation:hover{background:#e1eeea}.ds-navigation[aria-current]{color:#035f50;background:var(--tint,#d3ebe4);font-weight:620}@media(prefers-reduced-motion:reduce){.ds-navigation,.ds-navigation *,.ds-navigation *::before,.ds-navigation *::after{transition:none}}"
+    },
+    {
+      "name": "预览标记",
+      "kind": "chip",
+      "refersTo": "badge",
+      "description": "在预览上标明内容类型。",
+      "html": "<span class=\"ds-badge\">网页静态预览</span>",
+      "css": ".ds-badge{font:530 12px/16px -apple-system, BlinkMacSystemFont, \"PingFang SC\", \"Helvetica Neue\", sans-serif;position:absolute;display:inline-flex;align-items:center;font-size:12px;font-weight:530;gap:5px;bottom:10px;left:10px;color:white;background:#091e1eda;border-radius:7px;padding:4px 8px;line-height:16px;position:static}"
+    },
+    {
+      "name": "层叠封面",
+      "kind": "card",
+      "refersTo": "cover",
+      "description": "两张衬片标出文件组，悬停时向两侧展开。",
+      "html": "<button class=\"ds-cover\" aria-label=\"文档\"><span class=\"ds-wrap\"><span class=\"ds-media\"><span class=\"ds-sheet\"><svg aria-hidden=\"true\" width=\"32\" height=\"32\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M6 2h8l5 5v13q0 2-2 2H6q-2 0-2-2V4q0-2 2-2Z M13 2v6h6 M8 12h7 M8 16h5\"/></svg></span></span></span></button>",
+      "css": ".ds-cover{font:500 14px/1.5 -apple-system, BlinkMacSystemFont, \"PingFang SC\", \"Helvetica Neue\", sans-serif;color:var(--ink,#172e30);background:transparent;display:inline-flex;gap:8px;align-items:center;justify-content:center;font-weight:500;white-space:nowrap;padding:0;border:0;transition:background .16s,color .16s,box-shadow .16s;cursor:pointer;font-variant-numeric:tabular-nums}.ds-cover:focus-visible{outline:3px solid #208878;outline-offset:2px}.ds-cover:disabled{opacity:.35;cursor:default}.ds-cover:not(:disabled):active{opacity:.74}.ds-cover{width:100%;display:block;text-align:left;border-radius:13px;max-width:310px;margin-top:12px}.ds-wrap{display:block;position:relative;isolation:isolate}.ds-media{width:100%;height:100%;overflow:hidden;position:relative;display:grid;place-items:center;background:#e6efec;aspect-ratio:1.63;height:auto;border-radius:12px;isolation:isolate;background:#e2ebfa}.ds-sheet{--file:#43669c;position:relative;display:flex;align-items:center;justify-content:center;flex-direction:column;color:var(--file,#43669c);height:56%;aspect-ratio:.8;gap:8%;background:#fff;border-radius:9%;box-shadow:0 6px 10px #17171712,0 2px 3px #1717170b;border-top-right-radius:21%}.ds-sheet:before{content:\"\";position:absolute;right:0;top:0;width:28%;aspect-ratio:1;border-bottom-left-radius:23%;background:color-mix(in srgb,var(--file,#43669c) 17%,white);clip-path:polygon(0 0,100% 100%,0 100%)}.ds-sheet svg{height:31%;width:43%}.ds-wrap:before,.ds-wrap:after{content:\"\";position:absolute;inset:0 4% 3%;z-index:-1;border-radius:12px;background:#b6dcd4;transform:translateY(-5px) rotate(-.65deg);transition:transform .25s var(--ease,cubic-bezier(.16,1,.3,1))}.ds-wrap:before{background:#d9ebe6;transform:translateY(-8px) scaleX(.92) rotate(-1.1deg)}.ds-cover:hover .ds-wrap:after{transform:translate(-3px,-6px) rotate(-2deg)}.ds-cover:hover .ds-wrap:before{transform:translate(4px,-10px) rotate(1.8deg)}.ds-cover:hover .ds-media{box-shadow:0 5px 15px #17171717}@media(prefers-reduced-motion:reduce){.ds-cover,.ds-cover *,.ds-cover *::before,.ds-cover *::after{transition:none}}"
+    }
+  ],
+  "narrative": {
+    "northStar": "海港的叠帆",
+    "overview": "拾作用浅海绿分出导航，白色工作区留给作品。标志里交叠的帆面在多文件封面上变成两层微微错开的衬底，让人一眼看出哪件作品还有其他文件。\n\n中文标题和日期贴近封面。切到列表后，缩略图、名称和操作排成一行，方便逐项查找。",
+    "keyCharacteristics": [
+      "浅色侧栏承载分类，白色区域展示作品。",
+      "层叠封面和数量标记共同说明文件分组。",
+      "线性图标配合中文动作名称，计数使用等宽数字。"
+    ],
+    "rules": [
+      {
+        "name": "The Selection Rule",
+        "body": "用绿色配合轮廓、下划线或勾选图标标出当前状态，保留红心表示收藏。",
+        "section": "colors"
+      },
+      {
+        "name": "The Filename Rule",
+        "body": "列表与网格将长名称截为一行，详情中的文件名允许换行和选取。",
+        "section": "typography"
+      }
+    ],
+    "dos": [
+      "Do 保持日期和数量的数字等宽。",
+      "Do 在缩略图上区分当前浏览的描边和已加入续作台的圆点。"
+    ],
+    "donts": [
+      "Don't 给单个文件加上成组封面的衬片。",
+      "Don't 把悬停当作显示操作的唯一途径。"
+    ]
+  }
+}

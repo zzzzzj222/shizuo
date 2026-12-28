@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none'">
+<title>拾作</title>
+<link rel="stylesheet" href="main.css">
+<script src="icons.js" defer></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<div class="topDrag" data-act="drag"></div>
+<div id="shell">
+<aside>
+  <div class="identity"><img src="logo.svg" alt="" width="38" height="38"><span>拾作</span></div>
+  <nav id="nav" aria-label="资料库"></nav>
+  <div id="dock"></div>
+  <div class="bottom" id="bottom"></div>
+</aside>
+<main>
+  <header>
+    <div class="title"><h1 id="title">全部作品</h1><span id="tally"></span></div>
+    <div class="search">
+      <span data-icon="search"></span><input id="q" type="text" autocomplete="off" spellcheck="false" placeholder="搜索作品、文件或备注" aria-label="搜索作品、文件或备注"><button class="readBtn" data-act="letters" aria-label="设置图片和 PDF 文字搜索" title="设置图片和 PDF 文字搜索"><span data-icon="letters"></span></button><kbd>⌘ F</kbd>
+      <button data-act="clear" title="清空搜索" aria-label="清空搜索" hidden><span data-icon="x"></span></button>
+    </div>
+    <button data-act="refresh" class="iconBtn" title="刷新资料库 (⌘R)" aria-label="刷新资料库"><span data-icon="refresh"></span></button>
+  </header>
+  <div id="tools"></div>
+  <div id="scroll" tabindex="-1"><div id="grid" role="list" aria-label="作品"></div></div>
+</main>
+</div>
+<dialog id="detail" aria-label="作品详情"></dialog>
+<dialog id="panel" aria-label="操作面板"></dialog>
+<dialog id="compare" aria-label="对比画面"></dialog>
+<div role="status" id="toast"></div>
+</body>
+</html>

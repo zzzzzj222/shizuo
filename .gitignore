@@ -1,0 +1,34 @@
+# Local builds and macOS files
+.DS_Store
+.AppleDouble
+*.app/
+*.dSYM/
+*.icns
+.build/
+build/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.zip
+*.dmg
+
+# UI tests and local configuration
+node_modules/
+Tests/*.png
+/key-compare.png
+test-results/
+playwright-report/
+*.log
+.env
+.env.*
+*.pem
+*.p12
+*.mobileprovision
+.idea/
+.vscode/
+
+# Never add a copy of a personal library
+.codex/
+sessions/
+outputs/
+work/

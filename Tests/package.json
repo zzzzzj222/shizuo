@@ -1,0 +1,12 @@
+{
+  "name": "shizuo-ui-tests",
+  "private": true,
+  "description": "Offline UI regression tests with a simulated macOS bridge",
+  "scripts": {
+    "browsers": "playwright install webkit chromium --no-shell",
+    "test": "node qa.cjs webkit && node qa.cjs chromium && node extra.cjs && node focus.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.64.0"
+  }
+}
