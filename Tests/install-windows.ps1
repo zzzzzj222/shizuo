@@ -47,6 +47,31 @@ function Assert-Uninstalled([string]$File) {
     if (Test-Path -LiteralPath $File) { throw "Executable still present after uninstall" }
 }
 
+# Tauri's WiX template restores previous install locations, including a
+# per-user path left by an uninstalled NSIS package. Exercise MSI first
+# and launch the file in its registered location, just as a shortcut would.
+$msiExe = $null
+Invoke-Installer 'msiexec.exe' ('/i "{0}" /qn /norestart' -f $msi)
+try {
+    $locations = @(
+        'HKLM:\Software\Shizuo\拾作',
+        'HKLM:\Software\WOW6432Node\Shizuo\拾作'
+    )
+    foreach ($key in $locations) {
+        $folder = Get-ItemPropertyValue -LiteralPath $key -Name 'InstallDir' -ErrorAction SilentlyContinue
+        if ($folder) {
+            $msiExe = Join-Path $folder 'shizuo.exe'
+            break
+        }
+    }
+    if (-not $msiExe) { throw 'MSI did not register an installation directory' }
+    Test-ShizuoWindow $msiExe
+} finally {
+    Invoke-Installer 'msiexec.exe' ('/x "{0}" /qn /norestart' -f $msi)
+}
+Assert-Uninstalled $msiExe
+Write-Output 'PASS MSI install and uninstall'
+
 $dest = Join-Path $root 'EXE 安装'
 Invoke-Installer $setup "/S /NS /D=$dest"
 $exe = Join-Path $dest 'shizuo.exe'
@@ -54,14 +79,6 @@ try { Test-ShizuoWindow $exe }
 finally { Invoke-Installer (Join-Path $dest 'uninstall.exe') "/S _?=$dest" }
 Assert-Uninstalled $exe
 Write-Output 'PASS NSIS install and uninstall'
-
-$dest = Join-Path $root 'MSI 安装'
-Invoke-Installer 'msiexec.exe' ('/i "{0}" /qn /norestart INSTALLDIR="{1}"' -f $msi, $dest)
-$exe = Join-Path $dest 'shizuo.exe'
-try { Test-ShizuoWindow $exe }
-finally { Invoke-Installer 'msiexec.exe' ('/x "{0}" /qn /norestart' -f $msi) }
-Assert-Uninstalled $exe
-Write-Output 'PASS MSI install and uninstall'
 
 $dest = Join-Path $root '解压即用'
 Expand-Archive -LiteralPath $portable -DestinationPath $dest
