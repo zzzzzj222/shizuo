@@ -81,7 +81,7 @@ function showTransfer(){
       ${preview}<p>${info}</p>
       ${data.draft?`<details ${innerHeight>=660?'open':''}><summary>查看修改要求</summary><pre tabindex="0">${esc(data.draft)}</pre></details>`:''}
       <div class="transferHead"><h3>参考文件 · ${data.files.length}</h3><span id="linkedCount" role="status"></span></div>
-      <div class="picks" tabindex="0" aria-label="方案中的参考文件"><div class="pickRows" role="list"></div></div>
+      <div class="picks" role="group" tabindex="0" aria-label="方案中的参考文件"><div class="pickRows" role="list"></div></div>
       ${option}
       <p>${importing?'请先检查方案来源、修改要求和备注。':'明文保存，请检查私人信息并使用新文件名。'}</p>
       <p id="transferProblem" role="alert" hidden></p>

@@ -658,9 +658,20 @@ fn a_plan_can_only_be_confirmed_with_current_local_references() {
     let session = Session::new(f.profile());
     let run = |v| session.run(serde_json::from_value::<Request>(v).unwrap());
     let scan = run(json!({"op":"scan"})).unwrap();
-    let id = catalog::key(file.to_str().unwrap());
+    // Use the exact ID delivered to the UI. The fixture accepts '/' on Windows,
+    // while the inventory derives IDs from native directory entries.
+    let items: Vec<Value> = serde_json::from_str(scan["items"].as_str().unwrap()).unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(
+        PathBuf::from(items[0]["path"].as_str().unwrap()),
+        dunce::canonicalize(&file).unwrap()
+    );
+    let id = items[0]["id"].as_str().unwrap();
     let confirm = json!({"op":"confirmPlan","revision":scan["revision"],"ids":[id]});
     assert_eq!(run(confirm.clone()).unwrap(), true);
+    assert!(
+        run(json!({"op":"confirmPlan","revision":scan["revision"],"ids":["unknown"]})).is_err()
+    );
     assert!(run(json!({"op":"confirmPlan","revision":"expired","ids":[id]})).is_err());
     fs::write(&file, "edited").unwrap();
     assert!(run(confirm).is_err());
