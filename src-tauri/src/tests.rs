@@ -716,9 +716,26 @@ fn delta(s: &Session, revision: &Value) -> Value {
 // A watcher can deliver trailing notifications for fixture creation after the
 // first scan. Finish startup before measuring an isolated metadata change.
 fn stable_revision(s: &Session, first: &Value) -> Value {
+    use std::time::{Duration, Instant};
+
     let revision = first["revision"].clone();
     assert_eq!(first["unreadable"], 0, "{first}");
-    assert_eq!(delta(s, &revision)["unchanged"], true);
+    // One empty batch can precede several delayed directory notifications on
+    // Windows. Wait for a quiet interval, never retry the measured operation.
+    let start = Instant::now();
+    let mut quiet = start;
+    catalog::take_info_calls();
+    while quiet.elapsed() < Duration::from_millis(250) {
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "fixture still busy"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(delta(s, &revision)["unchanged"], true);
+        if catalog::take_info_calls() != 0 {
+            quiet = Instant::now();
+        }
+    }
     revision
 }
 
