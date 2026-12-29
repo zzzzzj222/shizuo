@@ -14,41 +14,43 @@ using System.ComponentModel;
 using System.Runtime.InteropServices;
 public static class ContrastDesktop {
     [StructLayout(LayoutKind.Sequential)]
-    public struct Contrast { public uint Size, Flags; public IntPtr Scheme; }
+    struct Contrast { public uint Size, Flags; public IntPtr Scheme; }
     [DllImport("user32.dll", SetLastError=true)]
     static extern bool SystemParametersInfoW(uint action, uint size, ref Contrast data, uint options);
-    [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr pointer);
     [DllImport("user32.dll")] public static extern uint GetSysColor(int index);
     [DllImport("user32.dll", SetLastError=true)]
     static extern bool SetSysColors(int count, int[] indexes, uint[] values);
-    public static Contrast Get() {
+    public sealed class Theme {
+        public uint Flags;
+        public string Name;
+        public bool Active => (Flags & 1) != 0;
+    }
+    public static Theme Get() {
         var state = new Contrast { Size=(uint)Marshal.SizeOf<Contrast>() };
         if (!SystemParametersInfoW(0x42, state.Size, ref state, 0))
             throw new Win32Exception(Marshal.GetLastWin32Error());
-        return state;
+        // SPI_GETHIGHCONTRAST returns a shared pointer. Snapshot it before
+        // another call changes the text. WinForms also leaves it owned by Windows:
+        // https://source.dot.net/System.Private.Windows.Core/Windows/Win32/PInvokeCore.SystemParametersInfo.cs.html
+        return new Theme {
+            Flags=state.Flags, Name=Marshal.PtrToStringUni(state.Scheme)
+        };
     }
-    public static void Free(Contrast state) {
-        if (state.Scheme != IntPtr.Zero) LocalFree(state.Scheme);
-    }
-    public static bool Active() {
-        var current=Get();
-        try { return (current.Flags & 1) != 0; }
-        finally { Free(current); }
-    }
-    public static void Set(Contrast original, string scheme) {
-        var state=original;
-        if (scheme != null) {
-            state.Flags=(state.Flags | 1u) & ~0x1000u;
-            state.Scheme=Marshal.StringToHGlobalUni(scheme);
-        }
+    public static void Set(Theme original, string scheme) {
+        var owned=Marshal.StringToHGlobalUni(scheme ?? original.Name);
         try {
+            var state=new Contrast {
+                Size=(uint)Marshal.SizeOf<Contrast>(),
+                Flags=scheme==null ? original.Flags : (original.Flags | 1u) & ~0x1000u,
+                Scheme=owned
+            };
             if (!SystemParametersInfoW(0x43, state.Size, ref state, 2))
                 throw new Win32Exception(Marshal.GetLastWin32Error());
         } finally {
-            if (scheme != null) Marshal.FreeHGlobal(state.Scheme);
+            Marshal.FreeHGlobal(owned);
         }
     }
-    public static void Restore(Contrast original) { Set(original, null); }
+    public static void Restore(Theme original) { Set(original, null); }
     public static void WindowColors(uint paper, uint ink) {
         if (!SetSysColors(2, new int[]{5,8}, new uint[]{paper,ink}))
             throw new Win32Exception(Marshal.GetLastWin32Error());
@@ -64,7 +66,7 @@ try {
         # Server images can expose only one named scheme. Also verify the actual palette.
         [ContrastDesktop]::Set($initial, "High Contrast $mode")
         Start-Sleep -Milliseconds 700
-        if (![ContrastDesktop]::Active()) { throw "High contrast is off ($mode)" }
+        if (!([ContrastDesktop]::Get()).Active) { throw "High contrast is off ($mode)" }
         $background = if ($mode -eq 'white') { 0xffffff } else { 0 }
         if ([ContrastDesktop]::GetSysColor(5) -ne $background) {
             [ContrastDesktop]::WindowColors($background, ($background -bxor 0xffffff))
@@ -86,8 +88,12 @@ try {
         } finally { $app.Dispose() }
     }
 } finally {
-    try {
-        [ContrastDesktop]::Restore($initial)
-        [ContrastDesktop]::WindowColors($paper, $ink)
-    } finally { [ContrastDesktop]::Free($initial) }
+    [ContrastDesktop]::Restore($initial)
+    Start-Sleep -Milliseconds 700
+    [ContrastDesktop]::WindowColors($paper, $ink)
+    if (([ContrastDesktop]::Get()).Active -ne $initial.Active -or
+        [ContrastDesktop]::GetSysColor(5) -ne $paper -or [ContrastDesktop]::GetSysColor(8) -ne $ink) {
+        throw 'Desktop contrast and window colors did not return to their initial state'
+    }
+    Write-Host 'PASS restored desktop contrast and window colors'
 }
