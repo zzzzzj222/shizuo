@@ -2,14 +2,19 @@
 
 // A project is a temporary file view. Return to the original filter and position.
 let project=null, choosing=false, selectionOrigin=null, rangeStart=''
-const chosen=new Set()
+// Preserve the original identity across scans, even while a path is missing.
+const chosen=new Map()
+const chosenIDs=()=>Array.from(chosen.keys())
+function choose(id){
+  if(!chosen.has(id))chosen.set(id,get(id)?.identity)
+}
 const groupedView=()=>current==='all'&&prefs.group&&!project&&!choosing
-const chosenFiles=()=>Array.from(chosen,get).filter(Boolean)
+const chosenFiles=()=>Array.from(chosen.keys(),get).filter(Boolean)
 const comparable=files=>files.length===2&&files.every(a=>visual(a)||a.ext==='pdf')
 
 // The macOS Edit menu can consume a shortcut before WKWebView gets keydown.
 window.editSelection=key=>{
-  if(el.detail.open||el.panel.open||el.compare.open||document.activeElement.matches('input,textarea,select'))return false
+  if(el.detail.open||el.panel.open||el.repair.open||el.compare.open||document.activeElement.matches('input,textarea,select'))return false
   if(key==='a'&&displays.length){pickAll();return true}
   if(key==='c'&&chosen.size){act('copyChosen').catch(report);return true}
   return false
@@ -72,11 +77,11 @@ function pickFile(id,extend=false){
   if(end<0)return
   if(start>=0){
     const step=end<start?-1:1
-    for(let i=start;i!==end+step;i+=step)chosen.add(displays[i].a.id)
+    for(let i=start;i!==end+step;i+=step)choose(displays[i].a.id)
     rangeStart=anchor
   }else{
     if(chosen.has(id))chosen.delete(id)
-    else chosen.add(id)
+    else choose(id)
     rangeStart=id
   }
   selected=id
@@ -86,7 +91,7 @@ function pickFile(id,extend=false){
 function pickAll(clear=false){
   startSelection()
   if(clear)chosen.clear()
-  else for(const d of displays)chosen.add(d.a.id)
+  else for(const d of displays)choose(d.a.id)
   rangeStart=''
   updateChecks()
 }
@@ -104,10 +109,11 @@ function drawBatch(){
   const visible=displays.reduce((n,d)=>n+Number(chosen.has(d.a.id)),0)
   const hidden=chosen.size-visible
   const unselect=chosen.size && visible===displays.length
-  const disabled=chosen.size?'':'disabled'
+  const missing=chosenIDs().filter(id=>!get(id)).length
+  const disabled=chosen.size&&!missing?'':'disabled'
   const focus=bar.contains(document.activeElement)?document.activeElement.dataset.act:''
   bar.innerHTML=`<div class="selectionCount" role="status">已选 ${chosen.size} 项${hidden?`<small>含 ${hidden} 项未显示</small>`:''}</div>
-    ${btn(unselect?'unselect':'selectAll',null,unselect?'清除选择':'全选','plain link small',!unselect&&!displays.length?'disabled':'')}
+    ${missing?btn('dropMissing',null,'移除 '+missing+' 个缺件','plain link small'):btn(unselect?'unselect':'selectAll',null,unselect?'清除选择':'全选','plain link small',!unselect&&!displays.length?'disabled':'')}
     <span class="stretch"></span>
     ${chosen.size===2&&comparable(chosenFiles())?btn('compareChosen','compare','对比画面','plain link'):''}
     ${btn('copyChosen','copy','复制文件','secondary',disabled)}
@@ -115,14 +121,22 @@ function drawBatch(){
   if(focus)(bar.querySelector(`[data-act="${focus}"]`)||bar.querySelector('button')).focus({preventScroll:true})
 }
 async function addChosen(){
+  if(chosenIDs().some(id=>!get(id))){toast('请先移除缺件');return}
+  const problem=chosenIDs().find(id=>conflicts.has(id))
+  if(problem){repairReference(problem);return}
   const added=chosenFiles().filter(a=>!marked(a))
-  const previous=prefs.tray
-  prefs.tray=previous.concat(added.map(a=>a.id))
+  const previous=prefs.tray, order=prefs.previousOrder, title=prefs.planTitle
+  const next=previous.concat(added.map(a=>a.id))
+  prefs.previousOrder=captureOrder(next)
+  prefs.tray=next
+  if(added.length)prefs.planTitle=''
   indexPrefs()
   try{
     await persist()
   }catch(error){
     prefs.tray=previous
+    prefs.previousOrder=order
+    prefs.planTitle=title
     indexPrefs()
     rememberReferences()
     report(error)

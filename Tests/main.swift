@@ -138,3 +138,53 @@ for name in ["excerpt/binary.md","excerpt/link.md"] {
     precondition(Lettering.read(home.appendingPathComponent(name)).isEmpty)
 }
 print("PASS: bounded UTF-8 document search, code exclusion, binary content, symlink")
+
+let mixed = home.appendingPathComponent("mixed")
+try file("mixed/交付说明.txt")
+let mixedFirst = try Library.scan(root:mixed)
+precondition(mixedFirst.count == 1 && Library.isCurrent(mixedFirst[0],root:mixed))
+try fm.createDirectory(at:mixed.appendingPathComponent("2026-02-18/project/outputs"),withIntermediateDirectories:true)
+let emptySubtree = try Library.scan(root:mixed)
+precondition(emptySubtree == mixedFirst)
+try file("mixed/2026-02-18/project/outputs/新稿.txt")
+let both = try Library.scan(root:mixed)
+let tasks = try Library.scan(root:mixed, scope:.outputs)
+let top = try Library.scan(root:mixed, scope:.top)
+precondition(Set(both.map(\.name)) == Set(["交付说明.txt","新稿.txt"]))
+precondition(tasks.map(\.name) == ["新稿.txt"])
+precondition(Set(top.map(\.name)) == Set(["2026-02-18","交付说明.txt"]))
+let old = mixed.appendingPathComponent("交付说明.txt")
+try fm.moveItem(at:old,to:mixed.appendingPathComponent("旧稿.txt"))
+try file("mixed/交付说明.txt","replacement")
+precondition(!Library.isCurrent(mixedFirst[0],root:mixed))
+let replace = try Library.scan(root:mixed).first { $0.name == "交付说明.txt" }!
+try Data("atomic editor replacement".utf8).write(to:old,options:.atomic)
+precondition(!Library.isCurrent(replace,root:mixed))
+precondition(Lettering.inspect(old).status == "ok")
+precondition(Lettering.inspect(home.appendingPathComponent("excerpt/large.txt")).status == "cut")
+precondition(Lettering.inspect(home.appendingPathComponent("excerpt/binary.md")).status == "unsupported")
+precondition(Lettering.inspect(home.appendingPathComponent("missing.txt")).status == "failed")
+try file("mixed/空白.txt","")
+precondition(Lettering.inspect(mixed.appendingPathComponent("空白.txt")).status == "empty")
+print("PASS: mixed roots, explicit scope, replaced paths and search coverage states")
+
+let profiles = Profiles(home:home)
+let legacy = #"{"draft":"旧版要求","stars":["abc"]}"#
+let suite = "local.shizuo.tests.storage." + UUID().uuidString
+let isolated = UserDefaults(suiteName:suite)!
+defer { isolated.removePersistentDomain(forName:suite) }
+isolated.set(legacy,forKey:"libraryState")
+let imported = try profiles.load(root, defaults:isolated)
+let fresh = try profiles.load(mixed, defaults:isolated)
+precondition(imported == legacy && fresh == "{}")
+let large = #"{"note":{"abc":""# + String(repeating:"字",count:720_000) + #""}}"#
+try profiles.save(large,root:root)
+try profiles.save(#"{"draft":"乙"}"#,root:mixed)
+let again = try profiles.load(root, defaults:isolated)
+let other = try profiles.load(mixed, defaults:isolated)
+precondition(again == large && other == #"{"draft":"乙"}"#)
+precondition(isolated.string(forKey:"libraryState") == legacy)
+do { try profiles.save("invalid",root:root); fatalError("accepted invalid data") } catch {}
+let recovered = try profiles.load(root, defaults:isolated)
+precondition(recovered == large)
+print("PASS: 1.1 profile preserved, independent libraries, 2+ MB roundtrip, invalid write leaves prior data intact")

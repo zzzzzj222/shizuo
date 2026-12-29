@@ -6,8 +6,8 @@
     "browsers": "playwright install webkit chromium --no-shell",
     "benchmark": "node benchmark.cjs",
     "test": "npm run webkit && npm run chromium && node extra.cjs && node focus.cjs",
-    "webkit": "node qa.cjs webkit && node workflow.cjs webkit && node scale.cjs webkit && node search.cjs webkit",
-    "chromium": "node qa.cjs chromium && node workflow.cjs chromium && node scale.cjs chromium && node search.cjs chromium"
+    "webkit": "node qa.cjs webkit && node workflow.cjs webkit && node scale.cjs webkit && node search.cjs webkit && node recovery.cjs webkit",
+    "chromium": "node qa.cjs chromium && node workflow.cjs chromium && node scale.cjs chromium && node search.cjs chromium && node recovery.cjs chromium"
   },
   "devDependencies": {
     "playwright": "1.64.0"

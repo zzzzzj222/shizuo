@@ -41,25 +41,31 @@ struct Library {
         pattern: #"(^|[._ -])(id_(rsa|dsa|ecdsa|ed25519)|passwords?|passwds?|credentials?|secrets?|tokens?|auth|cookies?|keychains?|wallets?|private[_ -]?keys?|api[_ -]?keys?|access[_ -]?keys?|env|models_cache|session_index|rollout)([._ -]|$)|密码|密钥|私钥|口令|凭据|令牌|助记词|\.(pem|key|pfx|p12|kdbx?|keystore|jks|gpg|ovpn|mobileprovision|sqlite3?|db|log|jsonl)$"#
     )
 
-    static func scan(root: URL) throws -> [Artifact] {
+    enum Scope: String { case both, top, outputs }
+
+    static func scan(root: URL, scope: Scope = .both) throws -> [Artifact] {
         let root = root.standardizedFileURL
         guard root.isFileURL, isDirectory(root) else { throw CocoaError(.fileReadNoPermission) }
         let isDefault = root.path == fm.homeDirectoryForCurrentUser
             .appendingPathComponent("Documents/Codex").standardizedFileURL.path
         let children = try entries(root)
         var groups: [(directory: URL, day: String, items: [URL])] = []
-        var hasOutputTree = isDefault
-        for date in children where date.lastPathComponent.range(of: dayPattern, options: .regularExpression) != nil && isDirectory(date) {
+        var structural = Set<URL>()
+        let mode: Scope = isDefault ? .outputs : scope
+        for date in children where mode != .top && date.lastPathComponent.range(of: dayPattern, options: .regularExpression) != nil && isDirectory(date) {
             for project in (try? entries(date)) ?? [] where isDirectory(project) {
                 let out = project.appendingPathComponent("outputs", isDirectory: true)
                 guard isDirectory(out) else { continue }
-                hasOutputTree = true
+                structural.insert(date)
                 guard let items = try? entries(out).filter(isEligible), !items.isEmpty else { continue }
                 groups.append((project, date.lastPathComponent, items))
             }
         }
-        if !hasOutputTree {
-            groups.append((root, "", children.filter(isEligible)))
+        if mode != .outputs {
+            // A date directory containing projects is scaffolding in mixed mode.
+            // Keep unrelated top-level work, even when the first outputs folder is empty.
+            let direct = children.filter { !structural.contains($0) && isEligible($0) }
+            if !direct.isEmpty { groups.append((root, "", direct)) }
         }
         let sessions = isDefault ? sessionTitles(days: Set(groups.map(\.day))) : [:]
         let date = DateFormatter()
@@ -73,7 +79,7 @@ struct Library {
                 pages[item.path] = pageTitle(item)
             }
             let fallback = pages.count == 1 ? pages.values.first : nil
-            let title = match?.title ?? (hasOutputTree ? fallback ?? descriptiveName(group.items) : group.directory.lastPathComponent)
+            let title = match?.title ?? (group.day.isEmpty ? group.directory.lastPathComponent : fallback ?? descriptiveName(group.items))
             var items = group.items
             if isDefault {
                 // Expose a rendered gallery one level down, never a source tree or a mixed folder.
@@ -104,7 +110,19 @@ struct Library {
     }
 
     private static let hex = Array("0123456789abcdef".utf8)
-    private static func digest(_ value: String) -> String {
+    // Verify both the path and the version just before handing a URL to another app.
+    // Query a fresh URL, as directory enumeration may have cached its resource values.
+    static func isCurrent(_ item: Artifact, root: URL) -> Bool {
+        let url = URL(fileURLWithPath:item.path, isDirectory:item.folder)
+        guard let info = try? url.resourceValues(forKeys:keys),
+              let modified = info.contentModificationDate,
+              modified.timeIntervalSince1970 == item.modified else { return false }
+        if item.folder { return info.isDirectory == true }
+        return info.isRegularFile == true && Int64(info.fileSize ?? 0) == item.bytes &&
+            identity(info,root:root.standardizedFileURL.path) == item.identity
+    }
+
+    static func digest(_ value: String) -> String {
         let hash = SHA256.hash(data: Data(value.utf8))
         var digits: [UInt8] = []
         digits.reserveCapacity(64)

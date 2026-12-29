@@ -57,6 +57,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
     private var clipboard: NSPasteboard { .general }
     #endif
     private let prefs = UserDefaults.standard
+    private let profiles = Profiles()
+    private let storage = DispatchQueue(label:"local.shizuo.records",qos:.userInitiated)
+    private var terminating = false
     private var root: URL {
         if let path = prefs.string(forKey: "sourcePath") { return URL(fileURLWithPath: path, isDirectory: true) }
         return builtin
@@ -76,16 +79,15 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
         view.navigationDelegate = self
         view.allowsLinkPreview = false
         view.allowsMagnification = false
-        view.underPageBackgroundColor = .white
+        view.underPageBackgroundColor = .windowBackgroundColor
         let visible = NSScreen.main?.visibleFrame ?? NSRect(x:0,y:0,width:1440,height:900)
         let size = NSSize(width:min(1260,visible.width-48), height:min(838,visible.height-50))
         window = NSWindow(contentRect: NSRect(origin:.zero,size:size), styleMask:[.titled,.closable,.miniaturizable,.resizable,.fullSizeContentView], backing:.buffered, defer:false)
-        window.appearance = NSAppearance(named: .aqua)
         window.title = "拾作"
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.titlebarSeparatorStyle = .none
-        window.backgroundColor = .white
+        window.backgroundColor = .windowBackgroundColor
         window.isReleasedWhenClosed = false
         window.contentMinSize = NSSize(width: 790, height: 535)
         window.contentView = view
@@ -113,7 +115,34 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
         if hadFocus { check() }
         hadFocus = true
     }
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    // The WebView coalesces keystrokes. Keep the window alive until its final
+    // write has completed, including when the red close button was used.
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        NSApp.terminate(nil)
+        return false
+    }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard ready else { return .terminateNow }
+        if terminating { return .terminateLater }
+        terminating = true
+        view.callAsyncJavaScript("return await window.finishWriting?.()", arguments:[:], in:nil, in:.page) { result in
+            self.terminating = false
+            if case .success(let ok) = result, ok as? Bool == true {
+                sender.reply(toApplicationShouldTerminate:true)
+                return
+            }
+            let alert = NSAlert()
+            alert.messageText = "还有本地记录未保存"
+            alert.informativeText = "可以返回拾作重试或复制文字。如果直接退出，本次未保存的修改会丢失。"
+            alert.addButton(withTitle:"返回拾作")
+            alert.addButton(withTitle:"放弃未保存的修改并退出")
+            sender.reply(toApplicationShouldTerminate:alert.runModal() == .alertSecondButtonReturn)
+        }
+        return .terminateLater
+    }
+    func applicationWillResignActive(_ notification: Notification) {
+        if ready && !terminating { view.evaluateJavaScript("void window.finishWriting?.()") }
+    }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         ready = false
         webView.loadFileURL(entry, allowingReadAccessTo:entry.deletingLastPathComponent())
@@ -170,16 +199,16 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
         }
     }
 
-    private func scan(revision: String?, reply: @escaping Reply) {
+    private func scan(revision: String?, scope: Library.Scope, reply: @escaping Reply) {
         generation += 1
         let epoch = generation, directory = root, previous = snapshot
         lastCheck = Date()
         DispatchQueue.global(qos:.userInitiated).async {
             do {
-                let list = try Library.scan(root: directory)
+                let list = try Library.scan(root: directory, scope: scope)
                 if previous?.matches(root: directory, items: list, revision: revision) == true {
                     DispatchQueue.main.async {
-                        guard self.generation == epoch else { reply(nil,"已切换资料库"); return }
+                        guard self.generation == epoch, self.root == directory else { reply(nil,"已切换资料库"); return }
                         reply(["unchanged":true],nil)
                     }
                     return
@@ -189,7 +218,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
                 let json = String(decoding:data, as:UTF8.self)
                 let records = Dictionary(list.map { ($0.id,$0) }, uniquingKeysWith: { first,_ in first })
                 DispatchQueue.main.async {
-                    guard self.generation == epoch else { reply(nil,"已切换资料库"); return }
+                    guard self.generation == epoch, self.root == directory else { reply(nil,"已切换资料库"); return }
                     self.byID = records
                     self.snapshot = next
                     reply(["path":directory.path, "isDefault":directory.path == builtin.path,
@@ -215,12 +244,16 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
         copySequence += 1
         let request = copySequence, previous = clipboard.changeCount
         let records = byID, revision = snapshot?.revision, directory = root
+        guard snapshot?.root == directory else { reply(nil,"资料库已变动，请刷新后再试"); return }
         DispatchQueue.global(qos:.userInitiated).async {
-            let urls = ids.compactMap { records[$0] }.compactMap { Self.url(for:$0) }
+            let urls = ids.compactMap { records[$0] }.compactMap { item -> URL? in
+                guard let url = Self.url(for:item), Library.isCurrent(item,root:directory) else { return nil }
+                return url
+            }
             DispatchQueue.main.async {
                 guard request == self.copySequence else { reply(nil,"已取消上次复制"); return }
                 guard directory == self.root, revision == self.snapshot?.revision, urls.count == ids.count
-                else { reply(nil,"有文件已变动，刷新后再试"); return }
+                else { reply(nil,"文件已变动，已保留剪贴板，请核对后再复制"); return }
                 let board = self.clipboard
                 guard previous == board.changeCount else { reply(nil,"剪贴板内容已更新，请重新复制"); return }
                 board.clearContents()
@@ -241,35 +274,78 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
         } else { reply("",nil) }
     }
 
+    private func loadProfile(_ directory: URL, select: Bool, reply: @escaping Reply) {
+        let previous = root, profiles = self.profiles
+        storage.async {
+            let value = try? profiles.load(directory)
+            DispatchQueue.main.async {
+                // Never leave a previously usable library pointing at an unreadable profile.
+                guard let value, previous == self.root else {
+                    reply(nil,"无法读取本地记录，请检查权限后重新打开拾作")
+                    return
+                }
+                if select && directory != previous {
+                    if directory.path == builtin.path { self.prefs.removeObject(forKey:"sourcePath") }
+                    else { self.prefs.set(directory.path,forKey:"sourcePath") }
+                    self.generation += 1
+                    self.copySequence += 1
+                    self.byID.removeAll()
+                    self.snapshot = nil
+                }
+                self.ready = true
+                reply(["prefs":value, "profile":profiles.key(directory), "path":directory.path,
+                       "limit":Profiles.limit, "isDefault":directory.path==builtin.path],nil)
+            }
+        }
+    }
+
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage, replyHandler reply: @escaping (Any?, String?) -> Void) {
         guard message.frameInfo.isMainFrame,
               message.frameInfo.request.url?.standardizedFileURL == entry.standardizedFileURL,
               let req = message.body as? [String:Any], let op = req["op"] as? String
         else { reply(nil,"无法识别此操作"); return }
+        if ["files","text"].contains(op), let expected = req["revision"] as? String,
+           expected != snapshot?.revision {
+            reply(nil,"文件已变动，已保留剪贴板，请核对后再复制")
+            return
+        }
         switch op {
         case "load":
-            ready = true
-            reply(["prefs":prefs.string(forKey:"libraryState") ?? "{}", "path":root.path, "isDefault":root.path==builtin.path],nil)
+            loadProfile(root,select:false,reply:reply)
         case "save":
-            guard let data = req["data"] as? String, data.utf8.count < 2_000_000 else { reply(nil,"本地收藏记录过大"); return }
-            prefs.set(data,forKey:"libraryState")
-            reply(true,nil)
-        case "scan": scan(revision:req["revision"] as? String,reply:reply)
+            let directory = root, profiles = self.profiles
+            guard let data = req["data"] as? String, data.utf8.count < Profiles.limit,
+                  req["profile"] as? String == profiles.key(directory) else { reply(nil,"记录过大或已切换资料库"); return }
+            storage.async {
+                do {
+                    try profiles.save(data,root:directory)
+                    // AppKit can enter its termination loop while a save is in
+                    // flight. The main dispatch queue need not drain in that mode.
+                    RunLoop.main.perform(inModes:[.common,.modalPanel]) { reply(true,nil) }
+                } catch {
+                    RunLoop.main.perform(inModes:[.common,.modalPanel]) { reply(nil,"写入失败，请检查本机存储空间和权限") }
+                }
+            }
+        case "copyDraft":
+            guard let text = req["text"] as? String, !text.isEmpty else { reply(nil,"没有可以复制的文字"); return }
+            clipboard.clearContents()
+            if clipboard.setString(text,forType:.string) { reply(true,nil) } else { reply(nil,"无法写入剪贴板") }
+        case "scan":
+            let scope = Library.Scope(rawValue:req["scope"] as? String ?? "") ?? .both
+            scan(revision:req["revision"] as? String,scope:scope,reply:reply)
         case "source":
             if req["reset"] as? Bool == true {
-                prefs.removeObject(forKey:"sourcePath")
-                reply(true,nil)
+                loadProfile(builtin,select:true,reply:reply)
             } else {
                 let panel = NSOpenPanel()
                 panel.canChooseFiles = false
                 panel.canChooseDirectories = true
                 panel.allowsMultipleSelection = false
                 panel.prompt = "使用此文件夹"
-                panel.message = "选择 Codex 根目录或存放作品的文件夹。切换后原文件与收藏记录会保留。"
+                panel.message = "每个资料库分别保存收藏、备注、续作方案和搜索设置。切换不会改动原文件。"
                 panel.beginSheetModal(for:window) { result in
                     guard result == .OK, let url = panel.url else { reply(false,nil); return }
-                    self.prefs.set(url.resolvingSymlinksInPath().path,forKey:"sourcePath")
-                    reply(true,nil)
+                    self.loadProfile(url.resolvingSymlinksInPath(),select:true,reply:reply)
                 }
             }
         case "text":
@@ -281,7 +357,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
             if let event = NSApp.currentEvent, event.type == .leftMouseDown || event.type == .leftMouseDragged { window.performDrag(with:event) }
             reply(true,nil)
         default:
-            guard let id = req["id"] as? String, let file = byID[id], let link = Self.url(for:file) else { reply(nil,"找不到原文件，请刷新资料库"); return }
+            guard snapshot?.root == root, let id = req["id"] as? String, let file = byID[id], let link = Self.url(for:file) else { reply(nil,"找不到原文件，请刷新资料库"); return }
             switch op {
             case "excerpt":
                 guard file.kind == "doc" || file.kind == "code" else { reply(nil,"不支持该格式"); return }
@@ -292,8 +368,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
                 }
             case "read":
                 reader.async {
-                    let text = Lettering.read(link)
-                    DispatchQueue.main.async { reply(text,nil) }
+                    let reading = Lettering.inspect(link)
+                    DispatchQueue.main.async { reply(["text":reading.text,"status":reading.status],nil) }
                 }
             case "thumb": preview(file,url:link, large:req["large"] as? Bool == true, reply:reply)
             case "finder": NSWorkspace.shared.activateFileViewerSelecting([link]); reply(true,nil)

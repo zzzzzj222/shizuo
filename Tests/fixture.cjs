@@ -36,7 +36,9 @@ async function newBrowser(browserName){
 async function fakePage(browser,settings={}) {
  const seen=[]
  const state={...{files,prefs:'{}',fail:false,ocr:'蓝风信子',throwOp:'',delay:0,source:false,location:'/Users/fixture/Documents/Codex',isDefault:true},...settings}
- const page=await browser.newPage({viewport:{width:1260,height:838},locale:'zh-CN',reducedMotion:'reduce'})
+ const profiles=new Map()
+ let active=state.location
+ const page=await browser.newPage({viewport:{width:1260,height:838},locale:'zh-CN',timezoneId:state.timezoneId,reducedMotion:'reduce'})
  page.setDefaultTimeout(3500)
  const errors=[]
  page.on('pageerror',e=>errors.push(e.message))
@@ -47,10 +49,15 @@ async function fakePage(browser,settings={}) {
    seen.push(req)
    if (op===state.throwOp)throw Error('模拟 '+op+' 失败')
    switch(op) {
-    case 'load':return {prefs:state.prefs, path:state.location,isDefault:state.isDefault}
-    case 'save': state.prefs=req.data;return true
+    case 'load':return {prefs:state.prefs,profile:active,path:active,isDefault:state.isDefault,limit:state.limit}
+    case 'save':
+      if(req.profile!==active)throw Error('保存到了错误的资料库')
+      if(state.saveDelay)await new Promise(r=>setTimeout(r,state.saveDelay))
+      state.prefs=req.data
+      return true
     case 'scan': if(state.fail)throw Error('测试文件夹无权读取');return {path:state.location,isDefault:state.isDefault,items:JSON.stringify(state.files)}
     case 'thumb':
+      if(state.images)return state.images[id]||""
       if(state.delay) await new Promise(r=>setTimeout(r,state.delay))
       if(id===ids(13))throw Error('静态封面不可用')
       if(id===ids(11))return ''
@@ -60,7 +67,12 @@ async function fakePage(browser,settings={}) {
       if(state.readDelay)await new Promise(r=>setTimeout(r,state.readDelay))
       return id===ids(2)?state.ocr:state.text?.[id]||''
     case 'open':return 'opened'
-    case 'source':return state.source
+    case 'source':
+      if(!state.source)return false
+      profiles.set(active,state.prefs)
+      active=state.location
+      state.prefs=profiles.get(active)||'{}'
+      return {prefs:state.prefs,profile:active,path:active,isDefault:state.isDefault,limit:state.limit}
     default:return true
    }
  })

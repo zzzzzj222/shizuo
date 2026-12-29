@@ -33,13 +33,31 @@ import WebKit
             }
             guard loaded else { print("FAIL",pass,"no library"); exit(1) }
             try await check("""
-                if(all.length!==3 || groups.size!==1 || standard) return 'unexpected library'
+                if(all.length!==\(pass=="exitCheck" ? 4 : 3) || groups.size!==1 || standard) return 'unexpected library'
                 const tile=document.querySelector('.hit'), previous=scanSignature
                 await refreshLibrary(true)
                 const result=await api('scan',{revision:previous})
                 return result.unchanged===true && tile===document.querySelector('.hit')
                 """)
-            if pass=="create" {
+            if pass=="exitCheck" {
+                try await check("""
+                    return prefs.draft==='退出前的最后一个字' && !!document.querySelector('#resume:not([hidden])')
+                    """)
+                print("PASS real termination flush, independent profile and last-session resume")
+                for (name,dark) in [(NSAppearance.Name.darkAqua,true),(.aqua,false)] {
+                    window.appearance = NSAppearance(named:name)
+                    try await check("""
+                        for(let i=0;i<50;i++){
+                          const actual=matchMedia('(prefers-color-scheme: dark)').matches
+                          const paper=getComputedStyle(document.documentElement).getPropertyValue('--paper').trim()
+                          if(actual===\(dark) && paper===(actual?'#132021':'#fff'))return true
+                          await new Promise(r=>setTimeout(r,50))
+                        }
+                        return 'appearance not applied'
+                        """)
+                }
+                print("PASS native dark and light appearance changes")
+            } else if pass=="create" {
                 try await check("""
                     const note=all.find(a=>a.name==='手记.md')
                     if(!note?.identity || prefs.documents || prefs.plans.length) return 'fixture settings'
@@ -119,6 +137,51 @@ import WebKit
                     """)
                 guard clipboard.changeCount == changes else { print("FAIL clipboard changed"); exit(1) }
                 print("PASS isolated clipboard, ordered references and missing file protection")
+                try FileManager.default.moveItem(at:home.appendingPathComponent("other.svg"),to:file)
+                let directory=file.deletingLastPathComponent()
+                let note=directory.appendingPathComponent("笔记.md")
+                let original=directory.appendingPathComponent("原稿.md")
+                try await check("""
+                    const file=all.find(a=>a.name==='笔记.md')
+                    inspect(file.id)
+                    for(let i=0;i<80;i++){
+                      if(document.querySelector('.excerpt')?.innerText.includes('海鸥'))return true
+                      await new Promise(r=>setTimeout(r,40))
+                    }
+                    return 'old preview not loaded'
+                    """)
+                try FileManager.default.moveItem(at:note,to:original)
+                try Data("同名的其他项目".utf8).write(to:note)
+                try await check("""
+                    const id=detailID
+                    for(const op of ['files','text']){
+                      try{await api(op,{ids:[id],text:'stale prompt'});return 'accepted replacement'}catch{}
+                    }
+                    await act('file')
+                    if(!el.repair.open||!conflicts.has(id)||marked(get(id))||starred(get(id)))return 'replacement inherited original'
+                    if(document.querySelector('#note').value)return 'note shown on replacement'
+                    const moved=conflicts.get(id)
+                    if(moved?.name!=='原稿.md')return 'missing original candidate'
+                    resolveReference(id,moved.id)
+                    if(get(detailID).name!=='原稿.md'||!marked(moved)||!starred(moved))return 'manual relink'
+                    return prefs.note[moved.id]==='保留第一段'&&!prefs.note[id]&&prefs.plans[0].ids.includes(moved.id)
+                    """)
+                guard clipboard.changeCount == changes else { print("FAIL changed clipboard on conflict");exit(1) }
+                try await check("""
+                    await act('prompt')
+                    return true
+                    """)
+                guard let repaired=clipboard.string(forType:.string),repaired.contains("原稿.md"),
+                      !repaired.contains("笔记.md"),repaired.contains("保留第一段")
+                else { print("FAIL relinked prompt");exit(1) }
+                print("PASS same path replacement blocked for both copy operations; relink preserved note and plan")
+                try await check("""
+                    showPanel('tray')
+                    const field=document.querySelector('#draft')
+                    field.value='退出前的最后一个字'
+                    field.dispatchEvent(new Event('input',{bubbles:true}))
+                    return stored!==edited
+                    """)
             }
             clipboard.releaseGlobally()
             print("PASS native WebKit",pass)

@@ -6,10 +6,10 @@ const esc = text => String(text??'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&
 const trim = text => text.trim().toLocaleLowerCase().normalize('NFKC')
 const btn = (act,ic,label,classes='',extra='') => `<button data-act="${act}" class="${classes}" ${extra}>${ic?icon(ic):''}${esc(label)}</button>`
 const mini = (act,ic,label,extra='',classes='',filled=false) => `<button data-act="${act}" class="iconBtn ${classes}" aria-label="${esc(label)}" title="${esc(label)}" ${extra}>${icon(ic,18,filled)}</button>`
-const el = {grid:$('#grid'), nav:$('#nav'), tools:$('#tools'), q:$('#q'), scroll:$('#scroll'), detail:$('#detail'), panel:$('#panel'), compare:$('#compare')}
+const el = {grid:$('#grid'), nav:$('#nav'), tools:$('#tools'), q:$('#q'), scroll:$('#scroll'), detail:$('#detail'), panel:$('#panel'), compare:$('#compare'),repair:$('#repair')}
 const category = {all:'全部作品',heart:'我的收藏',recent:'最近查看',image:'图片',video:'视频',web:'互动网页',design:'设计与模型',doc:'文档',audio:'音频',other:'其他文件'}
 const kinds = ['image','video','web','design','doc','audio','other']
-let prefs={stars:[], recents:[], tray:[], plans:[], references:{}, note:{}, layout:'grid', group:true, sort:'new', draft:'', ocr:false, documents:false, covers:{}}
+let prefs=freshState()
 let all=[], groups=new Map(), lookup=new Map(), displays=[], current='all', source='', standard=true
 let detailID='', detailSet=[], panelKind='', loading=false, error='', timer, selected='', queuedSearch, epoch=0, scanSignature=''
 const gridWindow=new ItemWindow(el.scroll,el.grid)
@@ -20,10 +20,10 @@ function indexPrefs(){
   trayIDs=new Set(prefs.tray)
 }
 const get = id => lookup.get(id)
-const tray = () => prefs.tray.map(get).filter(Boolean)
+const tray = () => prefs.tray.map(available).filter(Boolean)
 const categoryOf = a => kinds.includes(a.kind)?a.kind:'other'
-const starred = a => starIDs.has(a.id)
-const marked = a => trayIDs.has(a.id)
+const starred = a => starIDs.has(a.id)&&!conflicts.has(a.id)
+const marked = a => trayIDs.has(a.id)&&!conflicts.has(a.id)
 const visual = a => ['image','video','web'].includes(a.kind)
 const type = a => a.folder?'文件夹':a.ext.toUpperCase()||'文件'
 const formatBytes = n => {
@@ -36,7 +36,7 @@ function date(a,detail=false){
 }
 function toast(msg){
   clearTimeout(timer)
-  const t=$('#toast'), top=[el.compare,el.panel,el.detail].find(d=>d.open)
+  const t=$('#toast'), top=[el.compare,el.repair,el.panel,el.detail].find(d=>d.open)
   ;(top||document.body).append(t)
   t.textContent=msg
   t.classList.add('show')
@@ -48,8 +48,10 @@ function exitDialog(dialog){
   if(dialog.contains($('#toast'))) document.body.append($('#toast'))
   dialog.close()
   dialog.replaceChildren()
+  showSaveState()
 }
 function discardWindow(dialog){
+  if(dialog.contains($('#saveState')))el.tools.after($('#saveState'))
   if(dialog===el.detail){filmWindow?.dispose();filmWindow=null}
   if(dialog===el.panel){trayWindow?.dispose();trayWindow=null}
   dialog.querySelectorAll('[data-preview]').forEach(stopPreview)
@@ -64,6 +66,7 @@ function replaceBody(dialog,html){
   dialog.innerHTML=html
   if(!dialog.open) dialog.showModal()
   observe(dialog)
+  showSaveState()
 }
 const firstTitle = a=>a.groupTitle
 function score(a){
@@ -81,7 +84,11 @@ function setFiles(files){
   all=files
   groups=new Map()
   lookup=new Map()
+  const byName=new Map()
   for(const a of files){
+    const key=trim(a.name)
+    if(!byName.has(key))byName.set(key,[])
+    byName.get(key).push(a)
     a.root = a.path.includes('/outputs/') && /\/\d{4}-\d{2}-\d{2}\/[^/]+\/outputs\//.test(a.path) ? a.path.split('/outputs/')[0] : a.path.slice(0,a.path.lastIndexOf('/'))
     if(!groups.has(a.root)) groups.set(a.root,[])
     groups.get(a.root).push(a)
@@ -91,13 +98,31 @@ function setFiles(files){
     const page=group.find(a=>a.page)?.page
     for(const a of group){
       a.groupTitle=page||a.title||a.project
-      a.searchText=trim([a.name,a.title,a.page,a.day,a.project,a.groupTitle,category[categoryOf(a)]].join(' '))
+      const m=new Date(a.modified*1000)
+      a.modifiedDay=[m.getFullYear(),String(m.getMonth()+1).padStart(2,'0'),String(m.getDate()).padStart(2,'0')].join('-')
+      const label=day=>day.slice(0,4)+'年'+Number(day.slice(5,7))+'月'+Number(day.slice(8))+'日'
+      a.modifiedLabel=label(a.modifiedDay)
+      a.createdLabel=label(a.day)
+      a.searchText=trim([a.name,a.title,a.page,a.day,a.createdLabel,a.modifiedDay,a.modifiedLabel,a.project,a.groupTitle,category[categoryOf(a)]].join(' '))
     }
+  }
+  for(const duplicates of byName.values()){
+    if(duplicates.length<2)continue
+    const titles=new Map()
+    for(const a of duplicates)titles.set(firstTitle(a),(titles.get(firstTitle(a))||0)+1)
+    const suffixes=duplicates.map(a=>a.path.split('/').slice(0,-1).filter(s=>s&&s!=='outputs'))
+    let depth=1
+    while(new Set(suffixes.map(p=>p.slice(-depth).join('/'))).size<duplicates.length&&suffixes.some(p=>p.length>depth))depth++
+    duplicates.forEach((a,i)=>{
+      a.distinction=titles.get(firstTitle(a))===1?firstTitle(a):suffixes[i].slice(-depth).join('/')
+      a.searchText+=' '+trim(a.distinction)
+    })
   }
 }
 function collect(){
+  if(supplement.query&&supplement.query!==trim(el.q.value))clearSupplement()
   terms=trim(el.q.value).split(/\s+/).filter(Boolean)
-  let list=project?(groups.get(project.root)||[]):current==='heart'?all.filter(starred):current==='recent'?prefs.recents.map(get).filter(Boolean):
+  let list=project?(groups.get(project.root)||[]):current==='heart'?all.filter(starred):current==='recent'?prefs.recents.map(available).filter(Boolean):
     current==='all'?all:all.filter(a=>categoryOf(a)===current)
   if(terms.length) list=list.filter(a=>matches(a,terms))
   const grouped=groupedView()
@@ -126,7 +151,7 @@ function drawNav(){
   function row(id,key,n){
     return `<button class="navItem ${id===current?'active':''}" data-act="nav" data-page="${id}" ${id===current?'aria-current="page"':''}>${icon(key,18)}<span>${category[id]}</span><span class="count">${n||''}</span></button>`
   }
-  el.nav.innerHTML=row('all','gallery',prefs.group&&!(choosing&&!project&&current==='all')?groups.size:all.length)+row('heart','heart',prefs.stars.filter(get).length)+row('recent','recent',prefs.recents.filter(get).length)+
+  el.nav.innerHTML=row('all','gallery',prefs.group&&!(choosing&&!project&&current==='all')?groups.size:all.length)+row('heart','heart',prefs.stars.filter(available).length)+row('recent','recent',prefs.recents.filter(available).length)+
     '<h2>文件类型</h2>'+kinds.map(id=>{
       const n=all.filter(a=>categoryOf(a)===id).length
       return (n||current===id)?row(id,id==='other'?'archive':id,n):''
@@ -134,11 +159,12 @@ function drawNav(){
   drawDock()
 }
 function drawDock(){
-  const pick=tray()
+  const pick=prefs.tray
   $('#dock').innerHTML=`<button class="trayBtn ${pick.length?'ready':''}" data-act="tray" title="续作台 (⌘J)">${icon('tray',20)}<span>续作台</span>${pick.length?'<b>'+pick.length+'</b>':icon('right',15)}</button>`
   $('#bottom').innerHTML=btn('settings','settings','资料库设置','plain')+mini('help','help','使用帮助与快捷键 (⌘/)')
 }
 function drawTools(){
+  const prior=el.tools.contains(document.activeElement)?document.activeElement:null
   const grouped=groupedView()
   const isSearch=!!el.q.value
   $('.search').classList.toggle('hasText',isSearch)
@@ -155,6 +181,11 @@ function drawTools(){
       (current==='recent'&&!project?btn('clearRecent',null,'清空记录','plain small'):
       `<label class="sort">${icon('sort',16)}${sorts[prefs.sort]}${icon('down',14)}<select id="sort" aria-label="排序方式">${Object.entries(sorts).map(([k,v])=>`<option value="${k}" ${prefs.sort===k?'selected':''}>${v}</option>`).join('')}</select></label>`)+
       '<div class="segments">'+['grid','list'].map((name,i)=>mini(name,name,i?'列表视图':'网格视图','aria-pressed="'+(prefs.layout===name)+'"',prefs.layout===name?'on':'')).join('')+'</div>'
+  if(prior){
+    const next=prior.id?$('#sort'):el.tools.querySelector(`[data-act="${prior.dataset.act}"]${prior.dataset.mode?'[data-mode="'+prior.dataset.mode+'"]':''}`)
+    next?.focus({preventScroll:true})
+  }
+  drawRecovery()
   showSearchProgress()
   drawBatch()
 }
@@ -174,14 +205,16 @@ function tile(item,i){
   const {a,files,name,grouped}=item
   const isStack=files.length>1, id=dataID(a.id)
   const t=grouped?Array.from(new Set([a,...files].map(type))).slice(0,3).join(' · '):type(a)
-  const modified=new Date(a.modified*1000)
-  const dateLabel=grouped?date(a):date({...a,day:[modified.getFullYear(),modified.getMonth()+1,modified.getDate()].join('-')})
+  const dateLabel=grouped?date(a):date({...a,day:a.modifiedDay})
+  const context=(!grouped&&a.distinction)||''
+  const fullName=context?name+' · '+context:name
   const meta=grouped?t:(a.folder?type(a):[type(a),formatBytes(a.bytes)].join(' · '))
-  const snippet=matchLine(a,name)
+  const match=conflicts.has(a.id)?'<span class="matchLabel">需核对同名文件</span>':matchLine(a,name)
+  const snippet=context?`<span>${esc(context)}</span><span class="dot"></span>${match||`<time>${dateLabel}</time>`}`:match
   const stack=isStack?`<button class="badge openGroup" data-act="project" ${id} title="展开同组文件" aria-label="展开 ${esc(name)} 的同组文件">${icon('layers',14)}${files.length}${icon('right',12)}</button>`:''
   const play=!isStack&&a.kind==='video'?`<span class="badge">${icon('play',14,true)}</span>`:''
   return `<article role="listitem" aria-posinset="${i+1}" aria-setsize="${displays.length}" class="item ${isStack?'stack':''} ${selected===a.id?'selected':''}" data-index="${i}">
-    <button class="hit" data-act="inspect" ${id} ${choosing?'aria-pressed="'+chosen.has(a.id)+'"':''} aria-label="${choosing?'选择':'查看'} ${esc(name)}" title="${esc(name)}">
+    <button class="hit" data-act="inspect" ${id} ${choosing?'aria-pressed="'+chosen.has(a.id)+'"':''} aria-label="${choosing?'选择':'查看'} ${esc(fullName)}" title="${esc(fullName)}">
       <div class="wrap">${media(a)}${play}${choosing?'<span class="tick">'+icon('check',17)+'</span>':''}</div>
       <div class="caption"><div class="name">${highlighted(name,terms)}</div><div class="meta">${snippet||`<time>${dateLabel}</time><span class="dot"></span><span>${esc(meta)}</span>`}</div></div>
       <div class="listMore">${isStack?'':esc(grouped?files.length+' 项':type(a))}</div>
@@ -213,9 +246,9 @@ function drawGrid(reset=false){
     gridWindow.reset(0)
     const search=!!el.q.value
     const titles={all:'这里还没有作品',heart:'还没有收藏',recent:'还没有查看记录'}
-    let heading=error?'无法打开资料库':search?'没有找到匹配的作品':titles[current]||'没有这类文件'
+    let heading=error?'无法打开资料库':search?emptySearchTitle():titles[current]||'没有这类文件'
     const hints={all:'选择 Codex 根目录，或选择一个存放作品的普通文件夹。',heart:'点击封面上的心形按钮，把想常看的文件留在这里。',recent:'打开过的作品会出现在这里。'}
-    let hint=error||(search?'试试文件名、作品主题，或缩短搜索词。':hints[current]||'切换到全部作品，查看其他文件。')
+    let hint=error||(search?emptySearchHint():hints[current]||'切换到全部作品，查看其他文件。')
     el.grid.innerHTML=loading&&!all.length?'<div class="empty">正在读取本机资料库…</div>':`<div class="empty">${icon(error?'folder':search?'search':current==='heart'?'heart':'gallery',35)}<h3>${heading}</h3><p>${esc(hint)}</p>${error||(!search&&current==='all')?btn('settings',null,'资料库设置','secondary'):search?btn('clear',null,'清空搜索','secondary'):btn('home',null,'全部作品','secondary')}</div>`
   } else {
     gridWindow.reset(displays.length,i=>tile(displays[i],i),reset?0:prev)
@@ -225,16 +258,17 @@ function drawGrid(reset=false){
 function render(reset){ drawNav(); drawGrid(reset) }
 
 async function refreshLibrary(quiet=false){
-  if(loading || (quiet && (document.activeElement.matches('textarea')||$('#nameEntry:not([hidden])')||el.compare.open)))return
+  if(loading || (quiet && (switching||el.repair.open||document.activeElement.matches('textarea')||$('#nameEntry:not([hidden])')||el.compare.open)))return
   const turn=++epoch
   loading=true
   $('[data-act=refresh]').classList.add('busy')
   if(!all.length&&!quiet)render()
   try{
-    const data=await api('scan',{revision:error?'':scanSignature})
+    const data=await api('scan',{revision:error?'':scanSignature,scope:prefs.scope})
     if(turn!==epoch)return
     loading=false
     if(data.unchanged){
+      if(!quiet&&hasReadFailures())indexContent().catch(report)
       if(!quiet)toast('资料库已是最新，共 '+all.length+' 项')
       return
     }
@@ -246,20 +280,21 @@ async function refreshLibrary(quiet=false){
     error=''
     let linked=0
     if(changed){
+      if(el.repair.open)exitDialog(el.repair)
+      if(el.compare.open)exitDialog(el.compare)
       const previous=lookup
       setFiles(JSON.parse(data.items))
       linked=reconcileReferences(previous)
       scanSignature=signature
-      for(const id of chosen)if(!get(id))chosen.delete(id)
       if(project&&!groups.has(project.root)){project=null;resetSelection()}
       indexContent(previous).catch(report)
       if(el.detail.open && !get(detailID)){exitDialog(el.detail);detailID=''}
       if(!all.some(a=>/\/\d{4}-\d{2}-\d{2}\/[^/]+\/outputs\//.test(a.path))&&!standard)prefs.group=false
       render(firstScan)
-      if(el.detail.open){detailSet=detailSet.filter(get);if(document.activeElement.id!=='note')drawDetail()}
-      if(el.panel.open&&['tray','plans'].includes(panelKind))showPanel(panelKind)
-    }
-    if(linked)toast('已为 '+linked+' 份文件更新引用')
+      if(el.detail.open)refreshDetail(previous)
+      if(el.panel.open&&['tray','plans'].includes(panelKind))refreshPanel()
+    }else if(!quiet&&hasReadFailures())indexContent().catch(report)
+    if(linked&&!firstScan)toast('已为 '+linked+' 份文件更新引用')
     else if(!quiet)toast('资料库已更新，共 '+all.length+' 项')
   }catch(e){
     error=e.message||String(e)
@@ -273,9 +308,14 @@ async function refreshLibrary(quiet=false){
 window.refreshLibrary=refreshLibrary
 
 function toggle(key,id){
-  if(key==='tray')trayUndo=null
-  if(prefs[key].includes(id))prefs[key]=prefs[key].filter(x=>x!==id)
-  else prefs[key].push(id)
+  const before=prefs[key]
+  const next=before.includes(id)?before.filter(x=>x!==id):[...before,id]
+  if(key==='tray'){
+    trayUndo=null
+    prefs.previousOrder=captureOrder(next)
+    prefs.planTitle=''
+  }
+  prefs[key]=next
   indexPrefs()
   save()
 }
@@ -283,6 +323,8 @@ let detailFromTray=false
 function inspect(id,fromTray=false){
   const a=get(id)
   if(!a)return
+  if(conflicts.has(id)){repairReference(id);return}
+  detailNew=[]
   if(el.panel.open){exitDialog(el.panel);panelKind=''}
   detailFromTray=fromTray
   detailSet=fromTray?tray().map(a=>a.id):groups.get(a.root).map(x=>x.id)
@@ -294,6 +336,7 @@ function inspect(id,fromTray=false){
 }
 function openItem(id){
   if(!get(id))return
+  if(conflicts.has(id)){repairReference(id);return}
   selected=detailID=id
   prefs.recents=[id,...prefs.recents.filter(x=>x!==id)].slice(0,100)
   save()
@@ -314,7 +357,7 @@ function detailActions(a){
 }
 function updateDetailActions(star){
   const file=get(detailID)
-  if(!file||!el.detail.open)return
+  if(!file||!el.detail.open||conflicts.has(file.id))return
   const active=document.activeElement.dataset.act
   if(star)$('#detail [data-act=star]').outerHTML=detailStar(file)
   else{
@@ -323,9 +366,57 @@ function updateDetailActions(star){
   }
   if(active===(star?'star':'mark'))$(`#detail [data-act=${active}]`)?.focus({preventScroll:true})
 }
+function rememberEditor(id){
+  const field=$('#'+id)
+  if(!field)return ()=>{}
+  const [start,end,scroll]=[field.selectionStart,field.selectionEnd,field.scrollTop]
+  const focus=field===document.activeElement
+  const value=field.value
+  return ()=>{
+    const next=$('#'+id)
+    if(!next)return
+    if(id==='planName')next.value=value
+    if(focus)next.focus({preventScroll:true})
+    next.setSelectionRange(start,end)
+    next.scrollTop=scroll
+  }
+}
+function refreshPanel(){
+  const restore=rememberEditor('draft')
+  const restoreName=rememberEditor('planName')
+  const naming=$('#nameEntry:not([hidden])')
+  showPanel(panelKind)
+  if(naming&&!blockedPrompt()){namePlan(true);restoreName()}
+  restore()
+}
+function refreshDetail(previous=lookup){
+  const a=get(detailID)
+  if(!a)return
+  const restore=rememberEditor('note')
+  const y=$('#detail .info')?.scrollTop
+  if(detailFromTray){
+    detailSet=prefs.tray.filter(get)
+    detailNew=[]
+  }else{
+    const group=groups.get(a.root)
+    const head=coverOf(group).id
+    detailSet=[head,...group.map(b=>b.id).filter(id=>id!==head)]
+    detailNew=detailSet.filter(id=>id!==detailID&&(!previous.has(id)||detailNew.includes(id)))
+  }
+  drawDetail()
+  if(y)$('#detail .info').scrollTop=y
+  if(!conflicts.has(detailID))restore()
+}
+function latestDetailPair(){
+  const a=get(detailID)
+  const b=detailNew.map(available).find(b=>b&&b.id!==detailID&&comparable([a,b]))
+  return b?[a,b]:null
+}
 function drawDetail(){
   const a=get(detailID)
   if(!a)return
+  const prior=el.detail.open&&el.detail.contains(document.activeElement)?document.activeElement.dataset.act:''
+  const changed=conflicts.has(a.id)
   const index=detailSet.indexOf(a.id)
   const clips=detailSet.map(id=>get(id)).filter(Boolean)
   const many=clips.length>1
@@ -334,12 +425,13 @@ function drawDetail(){
   const pair=group.filter(visual)
   const canCompare=pair.length===2 && pair.some(f=>f.id===a.id)
   const customCover=group.length>1 && coverOf(group).id!==a.id
-  const note=prefs.note[a.id]||''
+  const note=changed?'':prefs.note[a.id]||''
   const oldRail=$('#film')?.scrollLeft
   const isHTML=a.kind==='web'
   const plainText=['txt','md','markdown','csv','patch','diff','css','js','ts','py','swift','json','xml','yaml','yml','vue','sql','java','go','sh','rs'].includes(a.ext)
   replaceBody(el.detail,`
     <div class="dialogTop"><h2 title="${esc(a.title)}">${esc(firstTitle(a))}</h2>
+    ${detailNew.length?btn('reviewNew','recent','新增 '+detailNew.length+' 份'+(latestDetailPair()?' · 对比新稿':' · 查看'),'plain link small'):''}
     ${a.thread?btn('thread','thread','回到原对话','plain link'):''}
     ${mini('close','x','关闭 (Esc)')}</div>
     <div class="inspector">
@@ -357,6 +449,7 @@ function drawDetail(){
           ${detailStar(a)}
         </div>
         <div class="meta">${esc(type(a))}${a.folder?'':'<span class="dot"></span>'+formatBytes(a.bytes)}${many?'<span class="stretch"></span>'+(index+1)+' / '+clips.length:''}</div>
+        ${changed?`<div class="warning detailWarning">原路径的文件已更换。旧备注已保留。${btn('repair',null,'核对原件','secondary small',dataID(a.id))}</div>`:''}
         <div class="buttons">${detailActions(a)}</div>
         <div class="actionList">
           ${viewOpen?'':btn('open','open',a.folder?'打开文件夹':isHTML?'在浏览器打开':'打开原文件','row')}
@@ -368,9 +461,9 @@ function drawDetail(){
           ${customCover?btn('cover','image','设为作品封面','row'):''}
         </div>
         <label for="note">备注</label>
-        <textarea id="note" maxlength="600" placeholder="记下版本差异或下次要改的地方" rows="3">${esc(note)}</textarea>
+        <textarea id="note" ${changed?'disabled':''} maxlength="600" placeholder="记下版本差异或下次要改的地方" rows="3">${esc(note)}</textarea>
         <div id="ocrSlot"></div>
-        <time class="detailDate">${date(a,true)}</time>
+        <time class="detailDate">${a.modifiedDay===a.day?'修改于 '+a.modifiedLabel:'创建于 '+a.createdLabel+'　修改于 '+a.modifiedLabel}</time>
         <button class="path" data-act="path" title="复制完整路径">${esc(a.path.replace(/^\/Users\/[^/]+/,'~'))}${icon('copy',15)}</button>
       </section>
     </div>`)
@@ -392,9 +485,15 @@ function drawDetail(){
     },oldRail||0)
     filmWindow.reveal(index,true)
   }
+  if(!el.panel.open&&!el.repair.open){
+    const action=prior&&prior!=='pick'&&el.detail.querySelector(`[data-act="${prior}"]:enabled`)
+    const next=action||$('#film .frame.on')||$('#detail [data-act=close]')
+    next?.focus({preventScroll:true})
+  }
 }
 function promptFor(files){
   const rows=files.map((a,i)=>{
+    if(!a)return (i+1)+'. [待核对] '+referenceName(prefs.tray[i])
     const note=prefs.note[a.id]?.trim()
     return (i+1)+'. '+JSON.stringify(a.path)+(note?'\n   备注 '+JSON.stringify(note):'')
   })
@@ -424,42 +523,47 @@ function showPanel(kind){
   }else if(kind==='settings'){
     heading='资料库设置'
     body=`<h3>作品来源</h3><p class="source">${esc(source)}</p><div class="buttons">${btn('folder','folder','选择文件夹…','secondary')}${standard?'':btn('reset',null,'恢复默认','plain')}</div>
-    <p>默认读取 Codex 按日期保存的 outputs 目录。也可以选择普通文件夹，只显示顶层项目。系统包、隐藏项和部分敏感文件会被跳过。</p>
+    ${standard?'<p>按日期读取 Codex 的任务输出。系统包、隐藏项和部分敏感文件会被跳过。</p>':`<div class="setting"><label for="scope">收录范围</label><select id="scope">
+      ${[['both','顶层文件和任务输出'],['top','仅顶层文件'],['outputs','仅任务输出']].map(([key,title])=>`<option value="${key}" ${key===prefs.scope?'selected':''}>${title}</option>`).join('')}</select></div>
+      <p>任务输出指日期和项目下的 outputs 目录。更改范围不会移动原件。</p>`}
+    <p>以下搜索设置仅对当前资料库生效。</p>
     <div class="setting"><div><label for="documents">搜索文档正文</label><div class="searchStatus" id="documentsStatus"></div></div><input role="switch" type="checkbox" id="documents" ${prefs.documents?'checked':''}></div>
     <p>读取 Markdown、TXT 和 CSV 文件开头的 64 KiB，仅支持 UTF-8 文本。</p>
     <div class="setting"><div><label for="ocr">搜索图片和 PDF 中的文字</label><div class="searchStatus" id="ocrStatus"></div></div><input role="switch" type="checkbox" id="ocr" ${prefs.ocr?'checked':''}></div>
     <p>识别图片中的中文与英文，并提取 PDF 前四页的文本。两种搜索都在本机进行，关闭相应开关或退出应用后清除结果。</p>
     <div class="setting"><h3>数据与隐私</h3></div>
-    <p>只用本地索引和会话首行的目录、标识匹配原对话，不读取聊天正文。收藏、备注、续作方案及关联文件标识保存在本机。指令只复制到剪贴板，由你决定是否发送。</p>
-    <div class="footLine"><span>${groups.size} 组作品 · ${all.length} 项 · ${new Set(all.filter(a=>a.thread).map(a=>a.thread)).size} 个原对话</span><span>拾作 1.1</span></div>`
+    <p>只用本地索引和会话首行的目录、标识匹配原对话，不读取聊天正文。每个资料库的收藏、备注、续作方案和所引用文件的名称、标识及版本信息分别保存在本机。指令只复制到剪贴板，由你决定是否发送。</p>
+    <p>本库有 ${prefs.plans.length} 个方案、${Object.keys(prefs.note).length} 条备注。已用 ${formatBytes(new TextEncoder().encode(JSON.stringify(prefs)).length)} / ${formatBytes(limitBytes)}。${largestRecords()}</p>
+    <div class="footLine"><span>${groups.size} 组作品 · ${all.length} 项 · ${new Set(all.filter(a=>a.thread).map(a=>a.thread)).size} 个原对话</span><span>拾作 1.2</span></div>`
   }else{
     heading='使用拾作'
     body=`<div class="manual">
     <h3>找到某一版</h3><p>点封面左下角的数量，展开同组文件。搜索可用空格组合关键词。在资料库设置里还可以开启正文和画面文字搜索。</p>
     <h3>选出参考文件</h3><p>点「选择文件」，或按住 ⌘ 点选，按住 Shift 连选。选中两份画面后可滑动或并排对比。按 Esc 退出多选。</p>
     <h3>接着做</h3><p>加入续作台后，用上下箭头调整引用顺序。写下要求，复制续作指令到本机 Codex。想下次接着改，点「保存方案」。</p>
+    <h3>核对原件</h3><p>重开资料库后，点「继续上次工作」查看哪些文件有变化。同名文件被替换时，先核对原件。缺少文件时，点「重新定位」补回，或移除缺件并核对新编号。</p>
     <h3>找回上下文</h3><p>关联到唯一会话的作品会显示「回到原对话」。网页和视频只显示静态封面。请仅用外部应用打开可信文件。</p>
     <div class="keys">${[['搜索','⌘ F'],['续作台','⌘ J'],['刷新','⌘ R'],['设置','⌘ ,'],['快速查看','空格'],['返回','Esc'],['上一个 / 下一个','←  →'],['使用帮助','⌘ /']].map(([s,k])=>`<div>${s}<kbd>${k}</kbd></div>`).join('')}</div></div>`
   }
   el.panel.className=kind
-  replaceBody(el.panel,`<div class="dialogTop"><h2>${heading}</h2>${accessory}${close}</div><div class="panelBody">${body}</div>`)
+  replaceBody(el.panel,`<div class="dialogTop"><h2>${heading}</h2>${accessory}${close}</div><div class="panelBody">${body}</div>${kind==='tray'?trayFooter(picks):''}`)
   if(kind==='tray'){
-    populateTray(picks,position)
+    populateTray(position)
     if(expanded&&$('#promptDetails')){$('#promptDetails').open=true;updatePrompt()}
     if(scroll)$('#panel .panelBody').scrollTop=scroll
   }
   showSearchProgress()
 }
 let compareRequest=0
-async function compare(from='tray'){
+async function compare(from='tray',customPair=null){
   const original=detailID, request=++compareRequest, signature=scanSignature
-  const pair=from==='group'?groups.get(get(detailID).root).filter(visual):from==='chosen'?chosenFiles():tray()
-  if(!comparable(pair))return
+  const pair=customPair||(from==='group'?groups.get(get(detailID).root).filter(visual):from==='chosen'?chosenFiles():tray())
+  if(!pair||!comparable(pair))return
   const urls=await Promise.all(pair.map(a=>thumbnail(a,true)))
   if(request!==compareRequest||signature!==scanSignature)return
   if(from==='group'&&(!el.detail.open||el.panel.open||original!==detailID))return
   if(from==='tray'&&(!el.panel.open||panelKind!=='tray'||pair.map(a=>a.id).join()!==tray().map(a=>a.id).join()))return
-  if(from==='chosen'&&(!choosing||el.panel.open||el.detail.open||pair.map(a=>a.id).join()!==Array.from(chosen).join()))return
+  if(from==='chosen'&&(!choosing||el.panel.open||el.detail.open||pair.map(a=>a.id).join()!==chosenIDs().join()))return
   if(!urls.every(Boolean)){toast('其中一份文件没有静态预览，请换一组画面');return}
   replaceBody(el.compare,`<div class="dialogTop"><h2>画面对比</h2>
     <div class="segments compareModes">${btn('wipeMode','compare','滑动','on','aria-pressed="true"')}${btn('sideMode','side','并排','','aria-pressed="false"')}</div>
@@ -502,7 +606,7 @@ function navigate(page){
 }
 function closeTop(){
   compareRequest++
-  const d=[el.compare,el.panel,el.detail].find(d=>d.open)
+  const d=[el.compare,el.repair,el.panel,el.detail].find(d=>d.open)
   if(!d)return
   if(d===el.panel&&panelKind==='plans'){showPanel('tray');return}
   if(d===el.panel&&$('#nameEntry:not([hidden])')){namePlan(false);return}
@@ -513,20 +617,55 @@ function closeTop(){
     if(detailFromTray){
       detailFromTray=false
       showPanel('tray')
-      trayWindow?.reveal(tray().findIndex(a=>a.id===selected),true)
+      trayWindow?.reveal(prefs.tray.indexOf(selected),true)
     }
   } else if(d===el.panel)panelKind=''
+  if(!el.panel.open&&!el.detail.open)drawRecovery()
 }
 async function act(action,target,event={}){
   const id=target?.dataset.id||detailID, a=get(id)
+  if(switching&&action!=='close')return
+  if(conflicts.has(id)&&['star','mark','pick','quick','path','file','open','cover','trayItem'].includes(action)){
+    repairReference(id);return
+  }
   switch(action){
+    case 'retrySave':await flushWrites();toast('已保存到本机');break
+    case 'rescueText':await rescueText();break
+    case 'resume':resumeWork();break
+    case 'hideResume':resumeDismissed=true;$('#resume').hidden=true;$('#resume').replaceChildren();break
+    case 'repair':repairReference(id);break
+    case 'useFile':resolveReference(el.repair.dataset.id,id);break
+    case 'compareConflict':{
+      const key=el.repair.dataset.id
+      if(conflicts.get(key))await compare('custom',[conflicts.get(key),get(key)])
+      break
+    }
+    case 'compareNew':await compare('custom',newerPair(resumeIDs()));break
+    case 'reviewNew':
+      if(latestDetailPair())await compare('custom',latestDetailPair())
+      else if(detailNew.length)openItem(detailNew[0])
+      break
+    case 'acceptChanges':acknowledgeChanges(prefs.tray);showPanel('tray');break
+    case 'acceptOrder':
+      if(prefs.tray.some(x=>!available(x)))return
+      prefs.previousOrder=null;save();showPanel('tray');break
+    case 'carryOver':carryOver();break
+    case 'retryRead':
+      if(supplement.failed?.length)await searchRemaining(true)
+      else {await indexContent();drawGrid()}
+      break
+    case 'searchMore':await searchRemaining();break
     case 'home':navigate('all');break
     case 'nav':navigate(target.dataset.page);break
     case 'group':resetSelection();prefs.group=target.dataset.mode==='0';save();render(true);break
     case 'project':viewProject(a);break
     case 'back':leaveProject();break
-    case 'beginBatch':startSelection();break
-    case 'endBatch':finishSelection();break
+    case 'beginBatch':startSelection();el.grid.querySelector('.hit')?.focus({preventScroll:true});break
+    case 'endBatch':finishSelection();$('[data-act=beginBatch]')?.focus({preventScroll:true});break
+    case 'dropMissing':
+      for(const key of chosen.keys())if(!get(key))chosen.delete(key)
+      updateChecks()
+      break
     case 'selectAll':case 'unselect':pickAll(action==='unselect');break
     case 'addChosen':await addChosen();break
     case 'compareChosen':await compare('chosen');break
@@ -554,34 +693,20 @@ async function act(action,target,event={}){
       toggle(star?'stars':'tray',id)
       if(el.detail.open)updateDetailActions(star)
       if(star&&current==='heart')render()
-      else { updateTile(id);star?drawNav():drawDock() }
+      else { updateTile(id);star?drawNav():drawDock();drawRecovery() }
       toast(star?(starred(a)?'已收藏 '+a.name:'已取消收藏'):(marked(a)?'已加入续作台 · ⌘J 查看':'已从续作台移除'))
       break
     }
     case 'cover':prefs.covers[a.root]=id;save();drawDetail();drawGrid();toast('已设为作品封面');break
     case 'settings':case 'help':case 'tray':case 'plans':showPanel(action);break
-    case 'folder': case 'reset':
-      if(loading){toast('正在读取资料库，请稍后再试');break}
-      if(await api('source',{reset:action==='reset'})){
-        while(el.detail.open||el.panel.open)closeTop()
-        const pref=await api('load')
-        source=pref.path;standard=pref.isDefault
-        prefs.group=true
-        clearPreviews();scanSignature='';error='';setFiles([]);foundText.clear();searchRun++
-        navigate('all');await refreshLibrary()
-      }
-      break
+    case 'folder': case 'reset':await switchLibrary(action==='reset');break
     case 'thread':case 'finder':case 'quick':await api(action,{id});break
     case 'open':if(await api('open',{id})==='revealed')toast('已在访达中定位，请确认打开方式');break
-    case 'path':await api('text',{text:a.path,ids:[id]});toast('已复制文件路径');break
-    case 'file':case 'files':case 'copyChosen':{
-      const ids=action==='file'?[id]:action==='copyChosen'?chosenFiles().map(a=>a.id):tray().map(a=>a.id)
-      await api('files',{ids});toast('已复制 '+ids.length+' 项，可直接粘贴');break
-    }
-    case 'prompt':await api('text',{text:promptFor(tray()),ids:tray().map(a=>a.id)});toast('续作指令已复制，去本机 Codex 粘贴即可');break
+    case 'path':case 'file':case 'files':case 'copyChosen':case 'prompt':await copyChecked(action,id);break
     case 'moveUp':case 'moveDown':reorderTray(id,action==='moveUp'?-1:1);break
     case 'unmark':changeTray(prefs.tray.filter(x=>x!==id),'已移除一份参考文件');break
-    case 'clearTray':changeTray([],'已清空参考文件');break
+    case 'clearTray':changeTray([],'已新建空白续作','');break
+    case 'removeFiles':changeTray([],'已移除文件，保留修改要求');break
     case 'forgetMissing':changeTray(prefs.tray.filter(get),'已移除缺失的文件');break
     case 'undoTray':undoTray();break
     case 'namePlan':case 'cancelName':namePlan(action==='namePlan');break
@@ -589,7 +714,7 @@ async function act(action,target,event={}){
     case 'loadPlan':loadPlan(+target.dataset.plan);break
     case 'deletePlan':removePlan(+target.dataset.plan);break
     case 'undoDelete':removePlan();break
-    case 'clearRecent':resetSelection();prefs.recents=prefs.recents.filter(id=>!get(id));save();render();break
+    case 'clearRecent':resetSelection();sessionLast='';prefs.recents=prefs.recents.filter(id=>!get(id));save();render();break
     case 'pair':await compare('group');break
     case 'letters':showPanel('settings');$('#ocr').focus();break
     case 'compare':await compare();break
@@ -605,7 +730,7 @@ document.addEventListener('click',e=>{
 document.addEventListener('mousedown',e=>{
   if(e.button===0 && e.target.matches('.topDrag, header, .identity, .title, .title h1'))api('drag').catch(()=>{})
 })
-for(const d of [el.detail,el.panel,el.compare]){
+for(const d of [el.detail,el.panel,el.repair,el.compare]){
   d.addEventListener('cancel',e=>{e.preventDefault();closeTop()})
   d.addEventListener('click',e=>{
     if(e.target!==d)return
@@ -616,18 +741,35 @@ for(const d of [el.detail,el.panel,el.compare]){
 document.addEventListener('input',e=>{
   const t=e.target
   if(t===el.q){clearTimeout(queuedSearch);queuedSearch=setTimeout(()=>drawGrid(true),70)}
-  if(t.id==='note'){
+  if(t.id==='findFile')resolutionList(t.value)
+  if(t.id==='note'&&!conflicts.has(detailID)){
     if(t.value.trim())prefs.note[detailID]=t.value
     else delete prefs.note[detailID]
-    save()
+    writeText(detailID,t.value,'备注 · '+referenceName(detailID))
   }
   if(t.id==='draft'){
     if(trayUndo?.draft!==undefined){trayUndo=null;$('#panel [data-act=undoTray]')?.parentNode.remove()}
-    prefs.draft=t.value;save();updatePrompt()
+    prefs.draft=t.value
+    const keepDraft=$('#panel [data-act=removeFiles]')
+    if(keepDraft)keepDraft.hidden=!t.value
+    if(!t.value.trim()&&prefs.previousOrder){
+      prefs.previousOrder=null
+      $('#panel .review')?.remove()
+      if(!blockedPrompt())for(const b of $('#panel .footButtons button'))b.disabled=false
+    }
+    writeText('draft',t.value,'修改要求')
+    updatePrompt()
   }
   if(t.id==='wipe')$('.two').style.setProperty('--pos',t.value+'%')
 })
 document.addEventListener('change',e=>{
+  if(e.target.id==='scope'){
+    prefs.scope=e.target.value
+    save()
+    closeTop()
+    navigate('all')
+    refreshLibrary()
+  }
   if(e.target.id==='sort'){prefs.sort=e.target.value;save();drawGrid(true)}
   if(Object.hasOwn(searchSources,e.target.id)){prefs[e.target.id]=e.target.checked;save();indexContent().catch(report);drawGrid()}
 })
@@ -638,6 +780,8 @@ el.detail.addEventListener('wheel',e=>{
 },{passive:false})
 
 window.command=key=>{
+  if(switching)return
+  if(el.repair.open&&key!=='r')return
   if(key==='r')return refreshLibrary()
   if(el.compare.open)closeTop()
   if(key==='f'){
@@ -656,6 +800,7 @@ document.addEventListener('keydown',e=>{
   if(e.metaKey&&['f','r',',','/','j'].includes(e.key)){
     e.preventDefault();window.command(e.key===','?'settings':e.key);return
   }
+  if(el.repair.open)return
   if(e.key==='Escape'&&!el.detail.open&&!el.panel.open&&!el.compare.open){
     if(choosing){finishSelection();return}
     if(project&&!el.q.value){leaveProject();return}
@@ -678,10 +823,11 @@ document.addEventListener('keydown',e=>{
   const arrows=['ArrowLeft','ArrowRight','ArrowUp','ArrowDown']
   const focus=e.target.closest('article')
   if(e.code==='Space'&&(el.detail.open||focus||displays.some(x=>x.a.id===selected))){
-    if(e.target.matches('button:not(.hit):not(.frame)')&&e.target.matches(':focus-visible')&&!el.detail.open)return
+    if(e.target.matches('button:not(.hit):not(.frame)')&&e.target.matches(':focus-visible'))return
     const id=el.detail.open?detailID:focus?displays[+focus.dataset.index].a.id:selected
     e.preventDefault()
-    api('quick',{id}).catch(report)
+    if(conflicts.has(id))repairReference(id)
+    else api('quick',{id}).catch(report)
   }
   if(arrows.includes(e.key)){
     e.preventDefault()
@@ -706,9 +852,7 @@ document.addEventListener('keydown',e=>{
 async function init(){
   try{
     const data=await api('load')
-    Object.assign(prefs,JSON.parse(data.prefs||'{}'))
-    indexPrefs()
-    source=data.path;standard=data.isDefault
+    useProfile(data)
     await refreshLibrary(true)
   }catch(e){loading=false;error=e.message||'读取本机数据失败';render()}
 }
