@@ -148,10 +148,10 @@ mark{color:var(--ink);background:var(--tint)}
 .dot{width:3px;height:3px;background:#829493;flex:none;border-radius:50%}
 .listMore{display:none}
 .tileBtns{position:absolute;top:10px;right:10px;display:flex;gap:6px;pointer-events:none}
-.tileBtns button{opacity:0;pointer-events:auto;transition:opacity .16s,color .16s;background:#ffffffed;color:var(--ink);border-radius:50%;width:31px;height:31px;box-shadow:0 2px 8px #17171716}
+.tileBtns button{opacity:0;pointer-events:none;transition:color .16s;background:#ffffffed;color:var(--ink);border-radius:50%;width:31px;height:31px;box-shadow:0 2px 8px #17171716}
 .tileBtns .liked{color:var(--like)}
 .tileBtns .marked{color:var(--sea);background:#e0fff5}
-.item:hover .tileBtns button,.item:focus-within .tileBtns button,.tileBtns .liked,.tileBtns .marked{opacity:1}
+.item:hover .tileBtns button,.item:focus-within .tileBtns button,.tileBtns .liked,.tileBtns .marked{opacity:1;pointer-events:auto}
 .tileBtns button:hover{background:white;color:var(--sea)}
 .tileBtns [data-act="star"]:hover{color:var(--like)}
 #grid.list{padding-top:calc(6px + var(--before,0px))}
@@ -163,7 +163,7 @@ mark{color:var(--ink);background:var(--tint)}
 .list .caption{padding:0;flex:1}
 .list .name{font-size:14px}
 .list .tileBtns{top:50%;transform:translateY(-50%)}
-.list .tileBtns button{opacity:1;background:transparent;box-shadow:none}
+.list .tileBtns button{opacity:1;pointer-events:auto;background:transparent;box-shadow:none}
 .list .tileBtns button:hover{background:var(--tint)}
 .list .listMore{display:block;font-size:13px;color:var(--dim)}
 .list .badge{display:none}
@@ -305,7 +305,10 @@ pre{background:var(--soft);padding:12px;font:13px/1.7 -apple-system,sans-serif;w
 .two .line:before{content:"";position:absolute;top:0;bottom:0;left:var(--pos);width:2px;background:white;box-shadow:0 1px 4px #171717a8}
 .line span{position:absolute;left:clamp(27px,var(--pos),calc(100% - 27px));top:50%;transform:translate(-50%,-50%);width:40px;height:40px;border-radius:50%;display:grid;place-items:center;box-shadow:0 2px 8px #17171744;background:white;color:var(--sea)}
 .labels{padding:16px 21px;font-size:13px;gap:30px}
-.labels span{max-width:47%}
+.compareLabel{min-width:0;display:flex;align-items:center;gap:8px;max-width:48%}
+.compareLabel b{color:var(--sea);font-variant-numeric:tabular-nums}
+.compareLabel span{min-width:0}
+.compareLabel small{min-width:0;max-width:55%;flex-shrink:.7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--dim);font-size:13px}
 #toast{position:fixed;left:50%;bottom:27px;transform:translate(-50%,8px);transition:transform .17s var(--ease),opacity .17s;opacity:0;z-index:10;pointer-events:none;font-size:13.5px;padding:11px 18px;color:white;border-radius:11px;background:#173936;max-width:75vw;box-shadow:0 5px 20px #17171722;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
 #toast.show{transform:translate(-50%,0);opacity:1}
 @media(min-width:1440px){:root{--rail:232px;--pad:40px}#grid.grid{grid-template-columns:repeat(auto-fill,minmax(265px,1fr))}}
@@ -331,7 +334,6 @@ pre{background:var(--soft);padding:12px;font:13px/1.7 -apple-system,sans-serif;w
 .search .readBtn:hover{background:#dfebe7;color:var(--sea)}
 .search .readBtn.enabled{background:#d2ebe4;color:var(--sea)}
 .search .readBtn svg{width:17px;height:17px}
-.search.hasText .readBtn{display:none}
 .frame{position:relative}
 .frame.chosen::after{content:"";position:absolute;top:3px;right:3px;width:7px;height:7px;background:var(--green);border-radius:50%;border:1.5px solid white}
 .ocr-note{font-size:12px;line-height:1.6;color:var(--dim);margin-top:12px}
@@ -386,16 +388,16 @@ dialog #saveState{margin:10px 18px 0;max-height:105px;overflow:auto}
 .orderDiff{max-height:92px;overflow:auto;line-height:1.7;margin:6px 0 10px;overflow-wrap:anywhere}
 .tray .panelBody,.tray .picks{scroll-padding-block:14px}
 .tray .panelBody{padding-bottom:16px}
-.tray .footButtons{margin:0;flex:none;padding:13px 25px 17px;border-top:1px solid var(--line)}
+.tray .footButtons,.transfer .footButtons{margin:0;flex:none;padding:13px 25px 17px;border-top:1px solid var(--line)}
 .tray .pickTitle.problem .tiny{display:grid;place-items:center;color:var(--caution);background:var(--caution-bg);border-radius:7px}
 .tray .pickTitle.problem span{color:var(--caution)}
 .tray .carry{margin-top:14px}
 .tray .carry button,.tray .empty .link{white-space:normal;overflow-wrap:anywhere}
 .tray .empty .link{display:flex;margin:10px auto 0}
-#scope,#findFile{border:1px solid #cddbd7;border-radius:8px;background:var(--paper);padding:8px 10px}
+#scope,#findFile,#transferQuery,#importTitle{border:1px solid #cddbd7;border-radius:8px;background:var(--paper);padding:8px 10px}
 #scope{max-width:68%}
-#findFile{width:100%;margin-top:3px}
-#findFile:focus{outline:2px solid var(--green);outline-offset:1px}
+#findFile,#transferQuery,#importTitle{width:100%;margin-top:3px}
+#findFile:focus,#transferQuery:focus,#importTitle:focus{outline:2px solid var(--green);outline-offset:1px}
 #repair{width:min(530px,92vw);max-height:88vh}
 #repair p{color:var(--dim);margin:6px 0 14px}
 #repair h3,#repair .resolveOption span{overflow-wrap:anywhere}
@@ -454,8 +456,8 @@ summary{line-height:25px}
   .primary:hover{background:var(--sea)}
   .step,.segments button.on,.trayBtn:not(.ready),.search kbd,#batch,#film{background:var(--wash)}
   .segments,.search,.media,.stage,.viewer,.viewer .excerpt,.grid .tileBtns button:not(.marked),.grid .tileBtns button:hover,.secondary.checked{background:var(--soft)}
-  dialog,textarea,.secondary,#planName,#scope,#findFile{background:var(--paper)}
-  textarea,.secondary,#planName,#scope,#findFile{border-color:var(--edge)}
+  dialog,textarea,.secondary,#planName,#scope,#findFile,#transferQuery,#importTitle{background:var(--paper)}
+  textarea,.secondary,#planName,#scope,#findFile,#transferQuery,#importTitle{border-color:var(--edge)}
   .bottom,.search kbd{border-color:var(--line)}
   .grid .stack .wrap:after{background:var(--edge)}
   .grid .stack .wrap:before{background:var(--line)}
@@ -490,4 +492,56 @@ summary{line-height:25px}
   .windows header{padding-top:15px}
   .windows .identity{padding-top:17px}
   .windows .search kbd{display:none}
+}
+
+.libraryStatus{display:flex;align-items:center;gap:10px;margin:12px var(--pad) 0;padding:7px 12px;border-radius:10px;background:var(--wash);font-size:13px;line-height:1.6}
+.libraryStatus.warning{background:var(--caution-bg);color:var(--caution)}
+.libraryStatus>div{flex:1;min-width:0}
+.libraryStatus small{display:block;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.libraryStatus button{flex:none}
+.libraryStatus.warning button{color:inherit}
+.libraryStatus.warning button:hover{background:var(--paper)}
+@media(hover:none),(any-pointer:coarse){
+  .grid .tileBtns button,.list .tileBtns button{opacity:1;pointer-events:auto;width:44px;height:44px}
+  .list .hit{padding-right:116px}
+  .grid .tileBtns{top:7px;right:7px}
+}
+
+.emptyActions{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px}
+#coverage.reading,#settingsReading{background:var(--wash);color:var(--ink)}
+#coverage.reading .link,#settingsReading .link{color:var(--sea)}
+#settingsReading{margin:12px 0 0;gap:4px}
+#settingsReading>span{flex:1}
+#settingsReading .small{min-height:33px;padding-inline:9px}
+#coverage button{flex:none}
+@media(max-height:640px){#grid .empty{padding-block:7vh 3vh}}
+
+#panel.transfer,#panel.plans{width:min(556px,92vw)}
+.transfer h3{overflow-wrap:anywhere}
+.transfer pre{max-height:115px;overflow:auto}
+.transfer .picks{margin:0 0 10px;max-height:min(234px,32vh)}
+.transferHead{display:flex;align-items:center;justify-content:space-between;margin:20px 0 3px}
+.transferHead span,.slotText span{color:var(--dim);font-size:13px}
+.slotText{flex:1;min-width:0}
+.slotText b,.slotText span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.slotText .unresolved,#panel #transferProblem{color:var(--caution)}
+.noteOption{display:flex;align-items:center;gap:7px;margin-top:14px}
+.noteOption label{cursor:pointer;margin:0}
+.noteOption input{width:17px;height:17px;margin:0}
+#transferProblem{padding:7px 10px;background:var(--caution-bg);border-radius:8px;overflow-wrap:anywhere}
+.transfer .picks:focus-visible,.transfer pre:focus-visible,.viewer .excerpt:focus-visible{outline:2px solid var(--green);outline-offset:-2px}
+#panel.transfer[aria-busy=true]{cursor:progress}
+@media(max-height:630px){#panel.transfer{max-height:92vh}.transfer .panelBody{padding-block:14px}.transfer .footButtons{padding-block:10px}}
+
+.titleField{display:flex;align-items:center;gap:12px}
+.titleField label{margin:0;flex:none}
+.titleField #importTitle{flex:1;min-width:0;margin:0}
+.transfer summary{margin-top:6px}
+.transfer .noteOption{margin-top:12px}
+@media(max-height:660px){
+  .transferHead{margin-top:12px}
+  .transfer .pick{height:52px;padding-block:4px}
+  .transfer .picks{margin-bottom:4px}
+  .transfer .noteOption{margin-top:8px}
+  .transfer .panelBody p{line-height:1.6}
 }

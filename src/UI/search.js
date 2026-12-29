@@ -56,20 +56,73 @@ function focusMatch(view){
 }
 
 let supplement={query:'',hits:new Map()}, moreToken=0
+let readMode='active'
+const readWaiters=new Set()
+const inFlight=new Map()
+function releaseReaders(){
+  for(const resume of readWaiters)resume()
+  readWaiters.clear()
+}
 function clearSupplement(){
+  if(supplement.working&&readMode==='paused')readMode='active'
   moreToken++
   supplement={query:'',hits:new Map()}
+  releaseReaders()
+}
+function cancelReads(){
+  if(supplement.working){
+    moreToken++
+    supplement.working=false
+    supplement.result='已取消补搜，保留已找到的结果'
+    readMode='active'
+  }else{
+    searchRun++
+    readMode='cancelled'
+    for(const stage of Object.values(searchSources))stage.working=false
+  }
+  releaseReaders()
+  stopLocalOcr()
+  drawGrid()
+  showSearchProgress()
+}
+function changeReading(mode){
+  if(mode==='cancelled'){cancelReads();return}
+  const restart=readMode==='cancelled'
+  readMode=mode
+  releaseReaders()
+  if(restart)indexContent().catch(report)
+  showSearchProgress()
 }
 function hasReadFailures(){return Object.values(searchSources).some(s=>s.failed)}
 function incompleteSearch(){
-  return Object.values(searchSources).some(s=>s.working||s.limited||s.failed||s.skipped||s.cut)
+  return readMode!=='active'||Object.values(searchSources).some(s=>s.working||s.limited||s.failed||s.skipped||s.cut)
 }
 function emptySearchTitle(){
-  if(supplement.working)return '正在补搜剩余文件'
+  if(supplement.working)return readMode==='paused'?'已暂停补搜':'正在补搜剩余文件'
   return incompleteSearch()?'已检索的内容中没有匹配项':'没有找到匹配的作品'
 }
+function viewFiles(){
+  return project?groups.get(project.root)||[]:current==='heart'?all.filter(starred):current==='recent'?prefs.recents.map(available).filter(Boolean):
+    current==='all'?all:all.filter(a=>categoryOf(a)===current)
+}
 function emptySearchHint(){
-  return incompleteSearch()?'部分内容未纳入索引。也可以用文件名或项目名查找。':'试试文件名、作品主题，或缩短搜索词。'
+  const scope=viewFiles()
+  const messages=['已搜索文件名、作品名、日期和备注。']
+  let eligible=false
+  for(const [kind,stage] of Object.entries(searchSources)){
+    let count=0,read=0
+    for(const file of scope){
+      if(!stage.eligible(file))continue
+      count++
+      if(foundText.has(file.id)||supplement.processed?.has(file.id))read++
+    }
+    if(!count)continue
+    eligible=true
+    const label=kind==='documents'?'文档正文':'图片和 PDF 文字'
+    messages.push(label+(prefs[kind]?'已处理 '+read+' / '+count+' 份。':'搜索未开启。'))
+  }
+  if(!eligible)messages.push('当前范围没有可读取正文或文字的文件。支持 Markdown、TXT、CSV、图片和 PDF。')
+  return messages.join('')
 }
 function readingSummary(stage){
   const count=stage.done+' / '+stage.total
@@ -78,44 +131,63 @@ function readingSummary(stage){
   if(stage.skipped)extra.push(stage.skipped+' 项无法识别或超限')
   if(stage.cut)extra.push(stage.cut+' 项只读了部分内容')
   if(stage.limited)extra.push('已达内存上限')
-  if(stage.working)return stage.label+' '+count
-  return extra.length?count+' 项已处理，'+extra.join('，'):stage.total+' 项已处理'
+  const detail=extra.length?'，'+extra.join('，'):''
+  if(stage.working||readMode==='cancelled'&&stage.done<stage.total)return stage.label+' '+count+detail
+  if(stage.done<stage.total||extra.length)return count+' 项已处理'+detail
+  return stage.total+' 项已处理'
+}
+function renderReading(node,text,buttons){
+  if(!node)return
+  node.hidden=!text
+  if(!text){node.replaceChildren();delete node.dataset.controls;return}
+  if(node.dataset.controls!==buttons){
+    const focus=node.contains(document.activeElement)?document.activeElement.dataset.act:''
+    node.innerHTML='<span></span>'+buttons
+    node.dataset.controls=buttons
+    if(focus)(node.querySelector('[data-act="'+focus+'"]')||node.querySelector('button'))?.focus({preventScroll:true})
+  }
+  if(node.firstChild.textContent!==text)node.firstChild.textContent=text
 }
 function showSearchProgress(){
-  let progress='',more=false,working=false
-  const gaps=[]
+  const gaps=[], progress=[]
+  let more=false
   for(const [kind,stage] of Object.entries(searchSources)){
     const slot=$('#'+kind+'Status')
     if(slot)slot.textContent=prefs[kind]?readingSummary(stage):'关闭'
     if(!prefs[kind])continue
-    if(stage.working){
-      working=true
-      progress||=stage.label+' '+stage.done+' / '+stage.total
-    }
+    if(stage.working)progress.push(stage.label+' '+stage.done+' / '+stage.total)
     if(stage.limited||stage.failed||stage.skipped||stage.cut){
       gaps.push((kind==='documents'?'正文 ':'图片与 PDF ')+readingSummary(stage))
     }
     more||=!!stage.limited
   }
   const bar=$('#coverage')
-  if(!working&&gaps.length&&!terms.length)progress='部分内容未检索'
-  if($('#ocrProgress'))$('#ocrProgress').textContent=progress
   const on=prefs.ocr||prefs.documents
+  const active=!!progress.length||supplement.working||readMode==='cancelled'
+  const hint=readMode==='paused'?'已暂停':readMode==='cancelled'?'已取消':''
+  if($('#ocrProgress'))$('#ocrProgress').textContent=!active&&gaps.length&&!terms.length?'部分内容未检索':''
   $('.readBtn').classList.toggle('enabled',on)
   $('.readBtn').title=on?'文字搜索已开启，点击管理':'设置正文和画面文字搜索'
   el.q.placeholder=on?'搜索作品、备注或内容':'搜索作品、文件或备注'
   el.q.setAttribute('aria-label',el.q.placeholder)
-  bar.hidden=!(terms.length&&gaps.length)
-  if(!bar.hidden){
-    const note=supplement.working?'正在补搜当前范围…':supplement.result
-    const text=gaps.join(' · ')+(note?'。'+note:'')
-    const controls=!working&&!supplement.working
+  bar.classList.toggle('reading',active)
+  let text='',buttons=''
+  if(active){
+    if(supplement.working)progress.push('补搜 '+supplement.done+' / '+supplement.total)
+    text=[hint,...progress].filter(Boolean).join(' · ')
+    if(readMode==='cancelled')text='已取消读取，保留本次已读取的结果'
+    buttons=(hint?btn('resumeReads',null,readMode==='cancelled'?'继续读取':'继续','plain link small'):
+      btn('pauseReads',null,'暂停','plain link small'))+
+      (readMode!=='cancelled'?btn('cancelReads',null,supplement.working?'取消补搜':'取消读取','plain small'):'')
+  }else if(terms.length&&gaps.length){
+    text=gaps.join(' · ')+(supplement.result?'。'+supplement.result:'')
     const retry=hasReadFailures()||supplement.failed?.length
-    const label=controls&&more?btn('searchMore','search',project?'补搜本组':'补搜当前范围','plain link small'):''
-    const html=`<span>${esc(text)}</span>${label}${controls&&retry?btn('retryRead','refresh','重试失败项','plain link small'):''}`
-    if(bar.innerHTML!==html)bar.innerHTML=html
-  }else bar.replaceChildren()
-  if(terms.length&&!displays.length&&!error&&$('.empty h3')&&$('#grid .empty h3')){
+    buttons=(more?btn('searchMore','search',project?'补搜本组':'补搜当前范围','plain link small'):'')+
+      (retry?btn('retryRead','refresh','重试失败项','plain link small'):'')
+  }
+  renderReading(bar,text,buttons)
+  renderReading($('#settingsReading'),active?text:'',buttons)
+  if(terms.length&&!displays.length&&!error&&$('#grid .empty h3')){
     $('#grid .empty h3').textContent=emptySearchTitle()
     $('#grid .empty p').textContent=emptySearchHint()
   }
@@ -138,73 +210,141 @@ function countRead(stage,status){
   if(status==='unsupported')stage.skipped++
   if(status==='cut')stage.cut++
 }
+// One read per source at a time, even if the user changes scope, cancels or
+// starts a new pass before an older native read finishes.
+async function readSlot(kind,file,current){
+  while(current()){
+    if(readMode==='paused'){await new Promise(resolve=>readWaiters.add(resolve));continue}
+    const busy=inFlight.get(kind)
+    if(busy){await busy;continue}
+    const job=readForSearch(file)
+    inFlight.set(kind,job)
+    try{return await job}finally{inFlight.delete(kind)}
+  }
+}
+function readQueue(files){
+  const pending=new Map(files.map(a=>[a.id,a]))
+  return {pending,remaining:pending.values()}
+}
+function nextFile(work){
+  const pending=work.pending
+  if(!pending.size)return
+  const take=a=>{pending.delete(a.id);return a}
+  if(el.detail.open&&pending.has(detailID))return take(pending.get(detailID))
+  // Check only visible covers; avoid sorting a large collection per read.
+  if(gridWindow.count&&gridWindow.pitch){
+    const first=gridWindow.topIndex()
+    const end=first+(1+Math.ceil(el.scroll.clientHeight/gridWindow.pitch))*gridWindow.cols
+    for(let i=first;i<end&&i<displays.length;i++){
+      const file=displays[i].a
+      if(pending.has(file.id))return take(pending.get(file.id))
+    }
+  }
+  // Rebuild the priority list only on a scope or query change. With a
+  // multi-word query a partial file-name match is a useful first candidate.
+  const scope=project||current, query=terms.join(' ')
+  const members=current==='heart'?starIDs:current==='recent'?prefs.recents:null
+  if(work.scope!==scope||work.query!==query||work.members!==members){
+    Object.assign(work,{scope,query,members})
+    const local=scope==='all'?[]:viewFiles().filter(a=>pending.has(a.id))
+    const candidates=scope==='all'?pending.values():local
+    const near=terms.length>1?Array.from(candidates).filter(a=>terms.some(word=>a.searchText.includes(word))):[]
+    work.priority=[...near,...local].values()
+  }
+  for(const file of work.priority)if(pending.has(file.id))return take(file)
+  const next=work.remaining.next().value
+  if(next)return take(next)
+}
 async function indexContent(previous=lookup){
   const token=++searchRun
+  const current=()=>token===searchRun
   clearSupplement()
   for(const [id,entry] of foundText){
     const a=get(id), prior=previous.get(id)
     if(!prefs[entry.kind]||!a||!prior||prior.modified!==a.modified||prior.bytes!==a.bytes||prior.identity!==a.identity)foundText.delete(id)
   }
-  for(const [kind,stage] of Object.entries(searchSources)){
-    const list=prefs[kind]?all.filter(stage.eligible):[]
-    const todo=list.filter(a=>!foundText.has(a.id))
-    Object.assign(stage,{todo,total:list.length,done:list.length-todo.length,used:0,failed:0,cut:0,skipped:0,limited:false,working:!!todo.length})
-    for(const a of list){
-      const cached=foundText.get(a.id)
-      if(cached){stage.used+=cached.text.length;countRead(stage,cached.status)}
-    }
-  }
-  updateReading()
-  showSearchProgress()
+  const jobs=[]
   let dirty=false, lastDraw=performance.now()
-  for(const [kind,stage] of Object.entries(searchSources)){
-    for(const a of stage.todo){
+  async function process(kind,stage,files){
+    // Let the grid display metadata and accept a query before prioritizing reads.
+    await Promise.resolve()
+    const work=readQueue(files)
+    while(current()&&work.pending.size){
+      if(readMode==='paused'){await new Promise(resolve=>readWaiters.add(resolve));continue}
       if(stage.used>=textBudget){stage.limited=true;break}
-      const {text,status}=await readForSearch(a)
-      if(token!==searchRun)return
-      if(status==='failed'){stage.failed++;continue}
-      if(stage.used+text.length>textBudget){stage.limited=true;break}
-      stage.used+=text.length
-      stage.done++
-      countRead(stage,status)
-      foundText.set(a.id,{kind,text,search:trim(text),status})
-      if(a.id===detailID)updateReading()
-      if(terms.length&&text&&matches(a,terms))dirty=true
-      if(performance.now()-lastDraw>150){
-        showSearchProgress()
+      const a=nextFile(work)
+      if(!a)break
+      const data=await readSlot(kind,a,current)
+      if(!current()||!data)return
+      const {text,status}=data
+      if(status==='failed')stage.failed++
+      else{
+        if(stage.used+text.length>textBudget){stage.limited=true;break}
+        stage.used+=text.length
+        stage.done++
+        countRead(stage,status)
+        foundText.set(a.id,{kind,text,search:trim(text),status})
+        if(a.id===detailID)updateReading()
+        if(terms.length&&text&&matches(a,terms))dirty=true
+      }
+      if(performance.now()-lastDraw>150||readMode==='paused'){
         if(dirty)drawGrid()
+        else showSearchProgress()
         lastDraw=performance.now()
         dirty=false
       }
     }
-    stage.todo=[]
+    if(!current())return
     stage.working=false
+    if(readMode==='paused'&&!Object.values(searchSources).some(s=>s.working))readMode='active'
+    if(dirty){drawGrid();dirty=false}
+    showSearchProgress()
   }
-  if(dirty)drawGrid()
+  for(const [kind,stage] of Object.entries(searchSources)){
+    const list=prefs[kind]?all.filter(stage.eligible):[]
+    const todo=list.filter(a=>!foundText.has(a.id))
+    const working=!!todo.length&&readMode!=='cancelled'
+    Object.assign(stage,{total:list.length,done:list.length-todo.length,used:0,failed:0,cut:0,skipped:0,limited:false,working})
+    for(const a of list){
+      const cached=foundText.get(a.id)
+      if(cached){stage.used+=cached.text.length;countRead(stage,cached.status)}
+    }
+    if(working)jobs.push(process(kind,stage,todo))
+  }
+  if(!jobs.length&&readMode==='paused')readMode='active'
+  updateReading()
   showSearchProgress()
+  await Promise.all(jobs)
 }
 
 // A one-query pass over the unindexed part of the current view. Keep only
 // matching IDs and a short excerpt. Changing the query/library drops both.
 async function searchRemaining(retry=false){
-  if(!terms.length||supplement.working)return
+  if(!terms.length||supplement.working||readMode!=='active')return
   if(!retry)clearSupplement()
   const token=moreToken, words=[...terms]
-  const scope=retry?supplement.failed:project?groups.get(project.root)||[]:current==='all'?all:
-    current==='heart'?all.filter(starred):current==='recent'?prefs.recents.map(available).filter(Boolean):
-    all.filter(a=>categoryOf(a)===current)
-  supplement.query=trim(el.q.value)
-  supplement.working=true
+  const sourceOf=a=>Object.keys(searchSources).find(k=>prefs[k]&&searchSources[k].eligible(a))
+  const work=readQueue((retry?supplement.failed:viewFiles()).filter(a=>!foundText.has(a.id)&&sourceOf(a)))
+  supplement.processed??=new Set()
+  Object.assign(supplement,{query:trim(el.q.value),working:true,total:work.pending.size,done:0})
+  const current=()=>token===moreToken
   showSearchProgress()
   const failed=[]
   let {checked=0,partial=0,skipped=0}=supplement
-  for(const a of scope){
-    if(foundText.has(a.id))continue
-    const kind=Object.keys(searchSources).find(k=>prefs[k]&&searchSources[k].eligible(a))
-    if(!kind)continue
-    const {text,status}=await readForSearch(a)
-    if(token!==moreToken||trim(el.q.value)!==supplement.query)return
+  let lastDraw=performance.now()
+  while(current()&&work.pending.size){
+    if(readMode==='paused'){await new Promise(resolve=>readWaiters.add(resolve));continue}
+    const a=nextFile(work)
+    if(!a)break
+    const kind=sourceOf(a)
+    const data=await readSlot(kind,a,current)
+    if(!current()||!data)return
+    if(trim(el.q.value)!==supplement.query){clearSupplement();showSearchProgress();return}
+    const {text,status}=data
+    supplement.done++
+    if(performance.now()-lastDraw>150){showSearchProgress();lastDraw=performance.now()}
     if(status==='failed'){failed.push(a);continue}
+    supplement.processed.add(a.id)
     if(status==='unsupported'){skipped++;continue}
     if(status==='cut')partial++
     checked++
@@ -216,8 +356,10 @@ async function searchRemaining(retry=false){
       supplement.hits.set(a.id,{kind,text:excerpt})
     }
   }
+  if(!current())return
   Object.assign(supplement,{working:false,checked,failed,partial,skipped})
   supplement.result='本次补搜 '+checked+' 项，新增 '+supplement.hits.size+' 项'+
     (failed.length?'，读取失败 '+failed.length+' 项':'')+(skipped?'，无法识别 '+skipped+' 项':'')+(partial?'，部分读取 '+partial+' 项':'')
+  readMode='active'
   drawGrid()
 }

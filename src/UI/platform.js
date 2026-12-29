@@ -3,7 +3,7 @@
 // The desktop shell and the older Mac build share one UI and one request
 // vocabulary. No caller supplies paths to the native file commands.
 const desktop=window.__TAURI__?.core
-let onWindows=false, appVersion=desktop?'2.0.0':'1.2'
+let onWindows=false, appVersion=desktop?'2.2.0':'1.2'
 function configureDesktop(data){
   onWindows=data.platform==='windows'
   appVersion=data.version||appVersion
@@ -25,9 +25,10 @@ async function api(op,extra={}){
   const req={op,...extra}
   if(!desktop)return window.webkit.messageHandlers.local.postMessage(req)
   if(onWindows&&op==='quick')return peekFile(extra.id)
+  const generation=ocrGeneration
   const result=await desktop.invoke('local',{req})
   if(op==='read'&&result?.status==='localOcr'){
-    if(!prefs.ocr)return {text:'',status:'empty'}
+    if(!prefs.ocr||generation!==ocrGeneration)return {text:'',status:'empty'}
     return recognizeLocal(result.image)
   }
   return result
@@ -39,15 +40,25 @@ if(desktop){
       await api('finish',{data:ok?'saved':'failed'})
     }
   }
-  let last=Date.now()
+  // The native monitor notifies once per pending batch, regardless of burst size.
+  let last=Date.now(), wakeTimer, dirty=false
+  window.libraryChanged=()=>{
+    dirty=true
+    if(!wakeTimer)wakeTimer=setTimeout(()=>{
+      wakeTimer=0
+      check()
+    },64)
+  }
   const check=()=>{
-    if(!document.hidden&&document.hasFocus()&&Date.now()-last>4000&&window.refreshLibrary){
+    if(!document.hidden&&document.hasFocus()&&(dirty||Date.now()-last>4000)&&window.refreshLibrary){
+      dirty=false
       last=Date.now()
       window.refreshLibrary(true)
     }
   }
   setInterval(check,35000)
   window.addEventListener('focus',check)
+  document.addEventListener('visibilitychange',check)
 }
 
 // The offline fallback is a separately packaged worker. Never hand it the

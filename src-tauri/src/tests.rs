@@ -330,3 +330,363 @@ fn mixed_windows_separators_and_drive_case_share_one_profile() {
         r#"{"draft":"不同分隔符，同一个库"}"#
     );
 }
+
+#[test]
+fn only_distribution_names_are_hidden() {
+    let f = Fixture::new();
+    for n in [
+        "拾作使用心得.md",
+        "拾作人像.png",
+        "shizuo-notes.md",
+        "拾作-2026年春季画册.zip",
+        "拾作源码.zip",
+        "拾作-Windows-x64-Setup.exe",
+        "Shizuo-2.2.0-Windows-x64.msi",
+        "拾作-macOS-arm64.zip",
+        "Shizuo-2.2.0-Windows-x64.zip",
+        "私钥.txt",
+        "session_index.jsonl",
+        "拾作-2.0-验收.zip",
+        "拾作-2.0-复评.zip",
+        "Shizuo.exe",
+        "拾作.app/Contents/test",
+    ] {
+        f.file(n, "synthetic");
+    }
+    let files = catalog::scan(&f.root, false, "both", &f.codex).unwrap();
+    let names = files
+        .iter()
+        .map(|i| i.name.as_str())
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(
+        names,
+        [
+            "拾作使用心得.md",
+            "拾作人像.png",
+            "shizuo-notes.md",
+            "拾作-2026年春季画册.zip"
+        ]
+        .into()
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn unreadable_output_is_reported_and_recovered() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = Fixture::new();
+    let p = f.file("2026-02-11/甲/outputs/暂时不可读.md", "a");
+    f.file("2026-02-11/乙/outputs/可见.md", "b");
+    let dir = p.parent().unwrap();
+    let s = Session::new(f.profile());
+    let run = |v| {
+        s.run(serde_json::from_value::<Request>(v).unwrap())
+            .unwrap()
+    };
+    let before = run(json!({"op":"scan","delta":true}));
+    let original = fs::metadata(dir).unwrap().permissions();
+    fs::set_permissions(dir, fs::Permissions::from_mode(0o000)).unwrap();
+    let denied = fs::read_dir(dir).is_err();
+    let lost = run(json!({"op":"scan","full":true,"delta":true,"revision":before["revision"]}));
+    fs::set_permissions(dir, original).unwrap();
+    if !denied {
+        return;
+    } // A privileged test account can still read mode 000.
+    assert_eq!(lost["unreadable"], 1);
+    assert_eq!(lost["examples"][0], "2026-02-11/甲/outputs");
+    assert_eq!(lost["removed"].as_array().unwrap().len(), 1);
+    let restored = run(json!({"op":"scan","full":true,"delta":true,"revision":lost["revision"]}));
+    assert_eq!(restored["unreadable"], 0);
+    assert_eq!(restored["updated"][0]["name"], "暂时不可读.md");
+}
+
+#[test]
+fn changed_files_use_deltas_and_stale_clients_get_complete_lists() {
+    let f = Fixture::new();
+    let dir = "2026-05-03/蓝调/outputs";
+    let p = f.file(&format!("{dir}/1.md"), "1");
+    f.file(&format!("{dir}/2.md"), "2");
+    let s = Session::new(f.profile());
+    let run = |v| {
+        s.run(serde_json::from_value::<Request>(v).unwrap())
+            .unwrap()
+    };
+    let first = run(json!({"op":"scan","delta":true}));
+    let original: Vec<Value> = serde_json::from_str(first["items"].as_str().unwrap()).unwrap();
+    let id = &original.iter().find(|x| x["name"] == "1.md").unwrap()["id"];
+    fs::write(&p, "12345").unwrap();
+    let delta = run(json!({"op":"scan","delta":true,"full":true,"revision":first["revision"]}));
+    assert_eq!(delta["updated"].as_array().unwrap().len(), 1);
+    assert_eq!(delta["updated"][0]["bytes"], 5);
+    assert_eq!(&delta["updated"][0]["id"], id);
+    assert_eq!(delta["base"], first["revision"]);
+    assert!(delta.get("items").is_none());
+    fs::remove_file(&p).unwrap();
+    let next = run(json!({"op":"scan","full":true,"delta":true,"revision":delta["revision"]}));
+    assert_eq!(&next["removed"][0], id);
+    assert!(s
+        .run(serde_json::from_value(json!({"op":"open","id":id})).unwrap())
+        .is_err());
+    let stale = run(json!({"op":"scan","delta":true,"revision":first["revision"]}));
+    assert!(stale.get("base").is_none());
+    assert_eq!(
+        serde_json::from_str::<Vec<Value>>(stale["items"].as_str().unwrap())
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn incremental_groups_stay_identical_to_full_scans() {
+    let f = Fixture::new();
+    let day = "2026-12-01";
+    let out = "2026-12-01/春/outputs";
+    let page = f.file(&format!("{out}/index.html"), "<title>春</title>");
+    f.file(&format!("{out}/相册/图.png"), "a");
+    let other = f.file("2026-12-01/夏/outputs/夏.md", "b");
+    let scan = || catalog::scan(&f.root, true, "both", &f.codex).unwrap();
+    let mut old = scan();
+    let mut compare = |paths: Vec<PathBuf>| {
+        let next = catalog::update(
+            &f.root,
+            true,
+            "both",
+            &f.codex,
+            &old,
+            &paths.into_iter().collect(),
+        )
+        .unwrap()
+        .expect("incremental pass");
+        assert!(next.unreadable.is_empty());
+        assert_eq!(next.items, scan());
+        old = next.items;
+    };
+    fs::write(&page, "<title>山中游记</title>").unwrap();
+    compare(vec![page.clone()]);
+    let extra = f.file(&format!("{out}/相册/不能展开.txt"), "x");
+    compare(vec![extra.clone()]);
+    fs::remove_file(&extra).unwrap();
+    compare(vec![extra]);
+    let renamed = page.with_file_name("新页面.html");
+    fs::rename(&page, &renamed).unwrap();
+    fs::remove_file(&other).unwrap();
+    compare(vec![page, renamed, other]);
+    let new = f.file("2026-12-02/秋/outputs/第一版.txt", "first");
+    compare(vec![new]);
+    assert!(catalog::update(
+        &f.root,
+        true,
+        "both",
+        &f.codex,
+        &old,
+        &[f.root.join(day).join("春")].into()
+    )
+    .unwrap()
+    .is_none());
+    assert!(catalog::update(
+        &f.root,
+        true,
+        "both",
+        &f.codex,
+        &old,
+        &[f.home.join("outside")].into()
+    )
+    .unwrap()
+    .is_none());
+    let scan = || catalog::scan(&f.root, false, "both", &f.codex).unwrap();
+    let old = scan();
+    let new = f.file("新的作品.md", "top");
+    let next = catalog::update(&f.root, false, "both", &f.codex, &old, &[new].into())
+        .unwrap()
+        .unwrap();
+    assert_eq!(next.items, scan());
+}
+
+#[test]
+fn live_watcher_updates_without_polling_and_reconnects() {
+    use std::{
+        sync::mpsc,
+        time::{Duration, Instant},
+    };
+    let f = Fixture::new();
+    let path = f.file("2026-11-30/春日/outputs/读我.md", "abc");
+    let s = Session::new(f.profile());
+    let (tx, rx) = mpsc::channel();
+    s.on_change(move || {
+        let _ = tx.send(());
+    });
+    let run = |rev: &Value| {
+        s.run(serde_json::from_value(json!({"op":"scan","delta":true,"revision":rev})).unwrap())
+    };
+    let mut rev = run(&json!("")).unwrap()["revision"].clone();
+    assert_eq!(run(&rev).unwrap()["unchanged"], true);
+    let changed = |rev: &Value| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .expect("notification");
+            let data = run(rev).unwrap();
+            if data["unchanged"] != true {
+                break data;
+            }
+        }
+    };
+    fs::write(&path, "brand new").unwrap();
+    let updated = changed(&rev);
+    assert_eq!(updated["updated"][0]["bytes"], 9);
+    rev = updated["revision"].clone();
+    let source = f.root.join("2026-11-30/春日");
+    fs::rename(&source, source.with_file_name("雨天")).unwrap();
+    let moved = changed(&rev);
+    assert_eq!(moved["updated"][0]["project"], "雨天");
+    assert_eq!(moved["removed"][0], updated["updated"][0]["id"]);
+    rev = moved["revision"].clone();
+    let offline = f.home.join("offline");
+    fs::rename(&f.root, &offline).unwrap();
+    assert!(run(&rev).is_err());
+    fs::write(
+        offline.join("2026-11-30/雨天/outputs/读我.md"),
+        "reconnected",
+    )
+    .unwrap();
+    fs::rename(&offline, &f.root).unwrap();
+    let reconnected = run(&rev).unwrap();
+    assert_eq!(reconnected["updated"][0]["bytes"], 11);
+    for i in 0..520 {
+        f.file(&format!("2026-11-30/雨天/outputs/导入-{i}.md"), "x");
+    }
+    let large = s
+        .run(
+            serde_json::from_value(
+                json!({"op":"scan","delta":true,"full":true,"revision":reconnected["revision"]}),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Vec<Value>>(large["items"].as_str().unwrap())
+            .unwrap()
+            .len(),
+        521
+    );
+}
+
+#[test]
+#[ignore = "release benchmark using temporary files and actual OS notifications"]
+fn benchmark_live_updates() {
+    use std::{
+        sync::mpsc,
+        time::{Duration, Instant},
+    };
+    for count in [2000usize, 10000] {
+        let f = Fixture::new();
+        let s = Session::new(f.profile());
+        let (tx, rx) = mpsc::channel();
+        s.on_change(move || {
+            let _ = tx.send(Instant::now());
+        });
+        let run = |rev: &Value| {
+            s.run(serde_json::from_value(json!({"op":"scan","delta":true,"revision":rev})).unwrap())
+                .unwrap()
+        };
+        let name = |i: usize| {
+            format!(
+                "2026-12-{:02}/海岸 {:04}/outputs/画册 {:05}.md",
+                (i / 20) % 20 + 1,
+                i / 20,
+                i
+            )
+        };
+        for i in 0..count {
+            f.file(&name(i), "本地样本：归档的海报和修改说明");
+        }
+        let start = Instant::now();
+        let first = run(&json!(""));
+        let ms = start.elapsed().as_secs_f64() * 1000.;
+        assert_eq!(
+            serde_json::from_str::<Vec<Value>>(first["items"].as_str().unwrap())
+                .unwrap()
+                .len(),
+            count
+        );
+        let mut rev = first["revision"].clone();
+        let mut samples = vec![];
+        for n in 0..32 {
+            let now = Instant::now();
+            let same = run(&rev);
+            let check = now.elapsed();
+            assert_eq!(same["unchanged"], true);
+            let start = Instant::now();
+            f.file(&name(count / 2), &"x".repeat(n + 1));
+            let (changed, notified, processing) = loop {
+                let wait = Duration::from_secs(10).saturating_sub(start.elapsed());
+                let notified = rx.recv_timeout(wait).expect("OS notification");
+                let t = Instant::now();
+                let fresh = run(&rev);
+                if fresh["unchanged"] != true {
+                    break (
+                        fresh,
+                        notified.saturating_duration_since(start),
+                        t.elapsed(),
+                    );
+                }
+            };
+            let elapsed = start.elapsed();
+            assert_eq!(changed["updated"].as_array().unwrap().len(), 1);
+            assert_eq!(changed["updated"][0]["bytes"], n + 1);
+            rev = changed["revision"].clone();
+            if n >= 2 {
+                let ms = |t: Duration| t.as_secs_f64() * 1000.;
+                samples.push(
+                    json!({"check_ms":ms(check),"notify_ms":ms(notified),"scan_ms":ms(processing),
+                    "total_ms":ms(elapsed),"bytes":changed.to_string().len()}),
+                );
+            }
+        }
+        println!(
+            "BENCH {}",
+            json!({"items":count,"first_ms":ms,"first_bytes":first["items"].as_str().unwrap().len(),"samples":samples})
+        );
+    }
+}
+
+#[test]
+fn a_plan_can_only_be_confirmed_with_current_local_references() {
+    let f = Fixture::new();
+    let file = f.file("2026-01-02/甲/outputs/一.txt", "one");
+    let session = Session::new(f.profile());
+    let run = |v| session.run(serde_json::from_value::<Request>(v).unwrap());
+    let scan = run(json!({"op":"scan"})).unwrap();
+    let id = catalog::key(file.to_str().unwrap());
+    let confirm = json!({"op":"confirmPlan","revision":scan["revision"],"ids":[id]});
+    assert_eq!(run(confirm.clone()).unwrap(), true);
+    assert!(run(json!({"op":"confirmPlan","revision":"expired","ids":[id]})).is_err());
+    fs::write(&file, "edited").unwrap();
+    assert!(run(confirm).is_err());
+}
+
+#[test]
+fn first_task_reclassifies_a_date_folder_and_scope_change_never_returns_a_delta() {
+    let f = Fixture::new();
+    f.file("2026-12-03/普通文件.md", "a");
+    let previous = catalog::scan(&f.root, false, "both", &f.codex).unwrap();
+    assert_eq!(previous.len(), 1);
+    let item = f.file("2026-12-03/第一稿/outputs/月亮.jpg", "b");
+    let next =
+        catalog::update(&f.root, false, "both", &f.codex, &previous, &[item].into()).unwrap();
+    assert!(next.is_none());
+    let next = catalog::scan(&f.root, false, "both", &f.codex).unwrap();
+    assert_eq!(next.len(), 1);
+    assert_eq!(next[0].name, "月亮.jpg");
+    let s = Session::new(f.profile());
+    let run = |v| {
+        s.run(serde_json::from_value::<Request>(v).unwrap())
+            .unwrap()
+    };
+    let first = run(json!({"op":"scan","scope":"both","delta":true}));
+    let fresh =
+        run(json!({"op":"scan","scope":"outputs","delta":true,"revision":first["revision"]}));
+    assert!(fresh.get("items").is_some());
+    assert!(fresh.get("base").is_none());
+}

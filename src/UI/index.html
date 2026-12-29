@@ -17,6 +17,8 @@
 <script src="search.js" defer></script>
 <script src="selection.js" defer></script>
 <script src="tray.js" defer></script>
+<script src="transfer.js" defer></script>
+<script src="library.js" defer></script>
 <script src="app.js" defer></script>
 </head>
 <body>
@@ -39,6 +41,8 @@
   </header>
   <div id="tools"></div>
   <div id="saveState" role="alert" hidden></div>
+  <div id="libraryWarning" class="libraryStatus warning" role="status" hidden></div>
+  <div id="starStatus" class="libraryStatus" role="status" hidden></div>
   <section id="resume" aria-label="上次工作" hidden></section>
   <div id="coverage" role="status" hidden></div>
   <div id="scroll" tabindex="-1"><div id="grid" role="list" aria-label="作品"></div></div>

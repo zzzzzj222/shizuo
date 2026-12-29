@@ -37,6 +37,9 @@ struct Library {
         .volumeUUIDStringKey, .volumeIsLocalKey, .fileIdentifierKey, .creationDateKey, .linkCountKey
     ]
     private static let dayPattern = #"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"#
+    private static let distribution = try! NSRegularExpression(
+        pattern: #"^(?:拾作源码(?:\.zip)?|拾作-[0-9]+\.[0-9]+(?:\.[0-9]+)?-(?:验收|复评)(?:\.zip)?|(?:拾作|shizuo)(?:-v?[0-9]+\.[0-9]+(?:\.[0-9]+)?)?-(?:windows-x64(?:-setup\.exe|\.msi|\.zip)|macos-arm64\.zip)|拾作_[0-9]+\.[0-9]+\.[0-9]+_x64(?:-setup\.exe|(?:_[a-z-]+)?\.msi))$"#
+    )
     private static let sensitive = try! NSRegularExpression(
         pattern: #"(^|[._ -])(id_(rsa|dsa|ecdsa|ed25519)|passwords?|passwds?|credentials?|secrets?|tokens?|auth|cookies?|keychains?|wallets?|private[_ -]?keys?|api[_ -]?keys?|access[_ -]?keys?|env|models_cache|session_index|rollout)([._ -]|$)|密码|密钥|私钥|口令|凭据|令牌|助记词|\.(pem|key|pfx|p12|kdbx?|keystore|jks|gpg|ovpn|mobileprovision|sqlite3?|db|log|jsonl)$"#
     )
@@ -160,7 +163,8 @@ struct Library {
         guard let v = values(url), v.isDirectory == true || v.isRegularFile == true,
               url.path != Bundle.main.bundleURL.path else { return false }
         let name = url.lastPathComponent.lowercased()
-        guard !name.hasPrefix("拾作"), !name.hasPrefix("~$"), !name.hasSuffix("~"),
+        guard distribution.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)) == nil,
+              name != "shizuo.exe", !name.hasSuffix(".shizuo"), !name.hasPrefix("~$"), !name.hasSuffix("~"),
               !["node_modules", "vendor", "__pycache__", "thumbs.db", "desktop.ini"].contains(name)
         else { return false }
         return sensitive.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)) == nil

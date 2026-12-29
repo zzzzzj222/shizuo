@@ -98,7 +98,7 @@ function reconcileReferences(previous){
   }
   for(const [identity,id] of absent){
     const file=byIdentity.get(identity)
-    if(id&&file&&!tracked.has(file.id)&&!chosen.has(file.id)){
+    if(!unreadable&&id&&file&&!tracked.has(file.id)&&!chosen.has(file.id)){
       replacements.set(id,file.id)
       if(tracked.has(id))prefs.changes[id]={type:'moved',from:referenceName(id)}
     }
@@ -129,7 +129,10 @@ function resolveReference(oldID,id){
   exitDialog(el.repair)
   render()
   if(el.detail.open)refreshDetail()
-  if(el.panel.open)showPanel(panelKind)
+  if(el.panel.open){
+    if(panelKind==='missingStars'&&prefs.stars.every(available))closeTop()
+    else showPanel(panelKind)
+  }
   toast('已关联「'+a.name+'」')
 }
 function resolutionList(query=''){
@@ -158,7 +161,7 @@ function repairReference(id){
   replaceBody(el.repair,`<div class="dialogTop"><h2>${current?'核对同名文件':'找回原件'}</h2>${mini('close','x','关闭 (Esc)')}</div>
     <div class="panelBody">
       <h3>${esc(referenceName(id))}</h3>
-      <p>${current?'原路径下的文件已更换。':'原文件不在当前资料库。'}本库的收藏、备注和已存方案将跟随你的选择。</p>
+      <p>${current?'原路径下的文件已更换。':unreadable?'部分目录未能读取，请先检查权限或重试。':'原文件不在当前范围内。'}本库的收藏、备注和已存方案将跟随你的选择。</p>
       ${moved?`<div class="resolveOption"><span>${esc(shortPath(moved))}</span>${btn('useFile','check','使用已移动的原稿','primary small',dataID(moved.id)+(canLink(id,moved.id)?'':' disabled'))}</div>`:''}
       ${current?`<div class="resolveOption"><span>${esc(shortPath(current))}</span>${btn('useFile',null,'改用当前位置的文件','secondary small',dataID(id))}</div>`:''}
       ${moved&&current&&comparable([moved,current])?btn('compareConflict','compare','对比两份文件','plain link small'):''}
@@ -168,4 +171,16 @@ function repairReference(id){
     </div>`)
   resolutionList()
   if(!current)$('#findFile').focus()
+}
+
+function missingStarsBody(){
+  const pending=prefs.stars.filter(id=>!available(id))
+  const hint=unreadable?'部分目录未能读取。请先检查权限并重试。':'可以核对同名文件、重新定位原件或检查收录范围。'
+  return `<p class="planHint">${hint}取消收藏会保留备注和其他引用。</p>`+pending.map(id=>{
+    const conflict=conflicts.has(id)
+    return `<div class="plan"><div><b title="${esc(referenceName(id))}">${esc(referenceName(id))}</b>
+      <span>${conflict?'同名待核对':unreadable?'暂未读到':'范围外或待找回'}</span></div>
+      ${btn('repair',null,conflict?'核对原件':'重新定位','plain link small',dataID(id))}
+      ${mini('unstarMissing','heart','取消收藏「'+referenceName(id)+'」',dataID(id),'liked',true)}</div>`
+  }).join('')
 }

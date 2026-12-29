@@ -13,11 +13,15 @@ const sessionUndo=new Map()
 
 function useProfile(data){
   stopLocalOcr()
+  readMode='active'
+  releaseReaders()
   configureDesktop(data)
   const incoming=JSON.parse(data.prefs||'{}')
   if(!incoming||Array.isArray(incoming)||typeof incoming!=='object')throw Error('无法读取本地记录')
   profileID=data.profile||data.path
   source=data.path
+  unreadable=0
+  unreadableExamples=[]
   standard=data.isDefault
   limitBytes=data.limit||32*1024*1024
   prefs=Object.assign(freshState(),incoming)
@@ -104,7 +108,7 @@ function writeText(id,text,name){
   writeTimer=setTimeout(()=>flushWrites().catch(report),260)
 }
 window.finishWriting=async()=>{
-  try{await flushWrites();return true}catch{return false}
+  try{if(transferTask)await transferTask;await flushWrites();return true}catch{return false}
 }
 document.addEventListener('focusout',e=>{
   if(e.target.matches('#note,#draft'))flushWrites().catch(report)
@@ -114,9 +118,10 @@ document.addEventListener('visibilitychange',()=>{
 })
 
 async function switchLibrary(reset){
-  if(loading||switching){toast('正在读取资料库，请稍后再试');return}
+  if(switching)return
   switching=true
   try{
+    if(scanning)await scanning
     await flushWrites()
     const next=await api('source',{reset})
     if(!next)return
@@ -138,5 +143,5 @@ async function switchLibrary(reset){
     navigate('all')
     await refreshLibrary()
     toast('已切换资料库 · 正文搜索'+(prefs.documents?'开启':'关闭')+' · 图片文字'+(prefs.ocr?'开启':'关闭'))
-  }finally{switching=false}
+  }finally{switching=false;resumeRefresh()}
 }

@@ -47,14 +47,45 @@
       let blocked=false
       try{await api('files',{ids:[doc.id],revision:'expired'})}catch{blocked=true}
       check(blocked,'Unexpected stale write')
+      toggle('tray',visualFile.id)
       showPanel('tray')
+      namePlan(true)
+      $('#planName').value='航线导出'
+      await savePlan()
+      showPanel('plans')
+      await beginTransfer(0)
+      check(!$('#includeNotes').checked,'Note export was not opt-in')
+      await finishTransfer()
+      check(panelKind==='plans','Could not export plan')
+      await beginTransfer()
+      check(transfer?.used.size===2&&$('#importTitle').value==='航线导出 (2)','Import suggestions')
+      await finishTransfer()
+      check(panelKind==='plans'&&prefs.plans.length===2,'Import save')
+      check(prefs.plans[0].ids.join()===prefs.tray.join()&&prefs.plans[0].draft===old,'Import order and draft')
+      check(prefs.note[doc.id]==='来自 1.2','Import overwrote a note')
+      await signal('Native plan roundtrip passed')
+      showPanel('tray')
+      reorderTray(doc.id,1)
+      check(!!prefs.previousOrder,'Reorder should need review')
+      $('#promptDetails').open=true
+      const field=$('#draft')
+      field.value=''
+      field.dispatchEvent(new Event('input',{bubbles:true}))
+      check(!prefs.previousOrder&&!$('.footButtons [data-act=prompt]').disabled&&!$('.footButtons [data-act=namePlan]').disabled,'Draft controls')
+      check($('#prompt').textContent.startsWith('请接着'),'Old prompt still visible')
+      await signal('PASS create')
+    }else if(prefs.draft===''){
+      check(!prefs.previousOrder&&prefs.tray[0]===visualFile.id&&prefs.tray[1]===doc.id,'Reopen cleared draft and reordered tray')
+      showPanel('tray')
+      changeTray([doc.id],'测试恢复')
       const field=document.querySelector('#draft')
       field.value='退出前最后一个字'
       field.dispatchEvent(new Event('input',{bubbles:true}))
-      await signal('PASS create')
+      await signal('PASS erase')
     }else{
       check(prefs.draft==='退出前最后一个字','Exit lost the last edit')
       check(doc.name==='航线新稿.md'&&prefs.tray[0]===doc.id,'Rename relink')
+      check(prefs.plans.length===2&&prefs.plans.every(plan=>plan.ids[0]===doc.id),'Relink imported plan')
       check(starred(doc)&&prefs.note[doc.id]==='来自 1.2','Favorite and note after rename')
       check(document.querySelector('#resume').offsetHeight>0,'Resume')
       await signal('PASS reopen')

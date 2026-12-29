@@ -46,7 +46,7 @@ try{
     profile=path.join(libraries,stored[0])
     assert(JSON.parse(fs.readFileSync(profile)).references[hash(doc)])
   }
-  for(const step of ['create','reopen']){
+  for(const step of ['create','erase','reopen']){
     const env={...process.env,SHIZUO_SMOKE_HOME:home}
     if(!windows)env.CFFIXED_USER_HOME=home
     const r=spawnSync(binary,[],{cwd:root,env,timeout:95000,encoding:'utf8',windowsHide:true})
@@ -54,8 +54,16 @@ try{
     if(r.error)throw r.error
     assert.equal(r.status,0)
     assert((r.stderr||'').includes('SMOKE PASS '+step),'Did not receive WebView completion')
-    assert.equal(JSON.parse(fs.readFileSync(profile)).draft,'退出前最后一个字')
-    if(step==='create')fs.renameSync(doc,path.join(outputs,'航线新稿.md'))
+    const saved=JSON.parse(fs.readFileSync(profile))
+    assert.equal(saved.draft,step==='create'?'':'退出前最后一个字')
+    if(step==='create'){
+      assert.equal(saved.previousOrder,null)
+      const portable=JSON.parse(fs.readFileSync(path.join(home,'海岸线.shizuo'),'utf8'))
+      assert.deepEqual(portable,{format:'shizuo.plan',version:1,title:'航线导出',draft:'保留旧版草稿',
+        files:[{name:'原稿.md'},{name:'灯塔.svg'}]})
+      assert.equal(saved.plans.length,2)
+    }
+    if(step==='erase')fs.renameSync(doc,path.join(outputs,'航线新稿.md'))
     console.log('PASS '+process.platform+' native desktop '+step)
   }
 }finally{fs.rmSync(home,{recursive:true,force:true})}

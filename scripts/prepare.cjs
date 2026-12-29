@@ -17,7 +17,7 @@ const assets=[
   ...['eng','chi_sim'].map(lang=>['@tesseract.js-data/'+lang+'/4.0.0_best_int/'+lang+'.traineddata.gz',lang+'.traineddata'])
 ]
 const files=['index.html','logo.svg','main.css','platform.js','app.js','icons.js','previews.js',
-  'recovery.js','references.js','search.js','selection.js','storage.js','tray.js','window.js']
+  'recovery.js','references.js','library.js','transfer.js','search.js','selection.js','storage.js','tray.js','window.js']
 
 // Do not bundle stray files or write through symlinks in a reused build directory.
 function check(folder,names,subdir){

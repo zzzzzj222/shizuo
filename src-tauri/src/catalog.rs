@@ -7,7 +7,7 @@ use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     fs,
     io::{BufRead, BufReader, Read},
     path::{Path, PathBuf},
@@ -32,6 +32,8 @@ pub struct Item {
     pub folder: bool,
     #[serde(skip)]
     pub local: bool,
+    #[serde(skip)]
+    named_thread: bool,
 }
 pub fn key(text: &str) -> String {
     use std::fmt::Write;
@@ -63,12 +65,18 @@ static DATE: LazyLock<Regex> =
 fn name(path: &Path) -> &str {
     path.file_name().and_then(|p| p.to_str()).unwrap_or("")
 }
+// Only the application's own archives are reserved. A title is not an installer.
+static DISTRIBUTION: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+    r"^(?:拾作源码(?:\.zip)?|拾作-[0-9]+\.[0-9]+(?:\.[0-9]+)?-(?:验收|复评)(?:\.zip)?|(?:拾作|shizuo)(?:-v?[0-9]+\.[0-9]+(?:\.[0-9]+)?)?-(?:windows-x64(?:-setup\.exe|\.msi|\.zip)|macos-arm64\.zip)|拾作_[0-9]+\.[0-9]+\.[0-9]+_x64(?:-setup\.exe|(?:_[a-z-]+)?\.msi))$"
+).unwrap()
+});
 fn eligible(path: &Path) -> bool {
     let n = name(path).to_lowercase();
     !(n.is_empty()
         || n.starts_with('.')
-        || n.starts_with("拾作")
-        || n.starts_with("shizuo-")
+        || DISTRIBUTION.is_match(&n)
+        || n.ends_with(".shizuo")
         || n.starts_with("~$")
         || n.ends_with('~')
         || n.ends_with(".app")
@@ -207,49 +215,131 @@ fn descriptive(files: &[(PathBuf, Info)]) -> String {
     }
     stems.into_iter().take(3).collect::<Vec<_>>().join(" · ")
 }
-fn files_in(paths: Vec<PathBuf>, root: &str) -> Vec<(PathBuf, Info)> {
-    paths
-        .into_iter()
-        .filter(|p| eligible(p) && p.to_str().is_some())
-        .filter_map(|p| native::info(&p, root).map(|info| (p, info)))
-        .collect()
-}
 struct Group {
     dir: PathBuf,
     day: String,
     files: Vec<(PathBuf, Info)>,
 }
-pub fn scan(root: &Path, default: bool, scope: &str, codex: &Path) -> Result<Vec<Item>, String> {
-    let tag = &native::profile_tag(text(root)?);
-    let bad = "无法读取资料库，请在设置中选择一个可访问的文件夹";
-    if root_path(root)? != root {
-        return Err(bad.into());
+#[derive(Default)]
+pub struct Inventory {
+    pub items: Vec<Item>,
+    pub unreadable: BTreeSet<PathBuf>,
+}
+impl Inventory {
+    fn list(&mut self, dir: &Path) -> Vec<PathBuf> {
+        let mut result = Vec::new();
+        match fs::read_dir(dir) {
+            Ok(entries) => {
+                for entry in entries {
+                    match entry {
+                        Ok(e) => result.push(e.path()),
+                        Err(_) => {
+                            self.unreadable.insert(dir.to_owned());
+                        }
+                    }
+                }
+            }
+            Err(_) => {
+                self.unreadable.insert(dir.to_owned());
+            }
+        }
+        result.sort_unstable();
+        result
     }
-    let children = entries(root).map_err(|_| bad)?;
+    fn directory(&mut self, dir: &Path) -> bool {
+        if name(dir).starts_with('.') {
+            return false;
+        }
+        match fs::symlink_metadata(dir) {
+            Ok(meta) => plain(&meta) && meta.is_dir(),
+            Err(err) => {
+                if err.kind() != std::io::ErrorKind::NotFound {
+                    self.unreadable.insert(dir.to_owned());
+                }
+                false
+            }
+        }
+    }
+    fn files_in(&mut self, paths: Vec<PathBuf>, tag: &str) -> Vec<(PathBuf, Info)> {
+        let mut files = Vec::new();
+        for path in paths
+            .into_iter()
+            .filter(|p| eligible(p) && p.to_str().is_some())
+        {
+            if let Some(info) = native::info(&path, tag) {
+                files.push((path, info));
+            } else if fs::symlink_metadata(&path)
+                .is_err_and(|e| e.kind() != std::io::ErrorKind::NotFound)
+            {
+                // Listing a directory and reading its entries require distinct
+                // permissions. Excluded packages and links are not errors.
+                if let Some(parent) = path.parent() {
+                    self.unreadable.insert(parent.to_owned());
+                }
+            }
+        }
+        files
+    }
+    fn collect(
+        &mut self,
+        dir: &Path,
+        day: &str,
+        paths: Vec<PathBuf>,
+        tag: &str,
+        groups: &mut Vec<Group>,
+    ) {
+        let files = self.files_in(paths, tag);
+        if !files.is_empty() {
+            groups.push(Group {
+                dir: dir.to_owned(),
+                day: day.to_owned(),
+                files,
+            });
+        }
+    }
+}
+
+pub fn check_root(root: &Path) -> Result<(), String> {
+    if root_path(root)? != root || fs::read_dir(root).is_err() {
+        return Err("无法读取资料库，请在设置中选择一个可访问的文件夹".into());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+pub fn scan(root: &Path, default: bool, scope: &str, codex: &Path) -> Result<Vec<Item>, String> {
+    Ok(inventory(root, default, scope, codex)?.items)
+}
+
+pub fn inventory(
+    root: &Path,
+    default: bool,
+    scope: &str,
+    codex: &Path,
+) -> Result<Inventory, String> {
+    check_root(root)?;
+    let tag = &native::profile_tag(text(root)?);
+    let mut inventory = Inventory::default();
+    let children = inventory.list(root);
+    if inventory.unreadable.contains(root) && children.is_empty() {
+        return Err("无法读取资料库，请在设置中选择一个可访问的文件夹".into());
+    }
     let mut groups = Vec::new();
     let mut structural = HashSet::new();
     if default || scope != "top" {
-        for date in children
-            .iter()
-            .filter(|p| DATE.is_match(name(p)) && directory(p))
-        {
-            for dir in entries(date)
-                .unwrap_or_default()
-                .into_iter()
-                .filter(|p| directory(p))
-            {
-                let out = dir.join("outputs");
-                if !directory(&out) {
+        for date in children.iter().filter(|p| DATE.is_match(name(p))) {
+            if !inventory.directory(date) {
+                continue;
+            }
+            for dir in inventory.list(date) {
+                if !inventory.directory(&dir) {
                     continue;
                 }
-                structural.insert(date);
-                let files = files_in(entries(&out).unwrap_or_default(), tag);
-                if !files.is_empty() {
-                    groups.push(Group {
-                        dir,
-                        day: name(date).to_owned(),
-                        files,
-                    });
+                let out = dir.join("outputs");
+                if inventory.directory(&out) {
+                    structural.insert(date);
+                    let paths = inventory.list(&out);
+                    inventory.collect(&dir, name(date), paths, tag, &mut groups);
                 }
             }
         }
@@ -260,21 +350,168 @@ pub fn scan(root: &Path, default: bool, scope: &str, codex: &Path) -> Result<Vec
             .filter(|p| !structural.contains(p))
             .cloned()
             .collect();
-        let files = files_in(paths, tag);
-        if !files.is_empty() {
-            groups.push(Group {
-                dir: root.to_owned(),
-                day: String::new(),
-                files,
-            });
-        }
+        inventory.collect(root, "", paths, tag, &mut groups);
     }
-    let sessions = if default && !groups.is_empty() {
+    let links = if default && !groups.is_empty() {
         sessions(codex, &groups)
     } else {
         HashMap::new()
     };
-    let mut result = Vec::new();
+    assemble(groups, links, default, tag, &mut inventory)?;
+    Ok(inventory)
+}
+
+// In the default library, project workspaces and tool caches are out of scope.
+pub fn relevant(relative: &Path) -> bool {
+    let mut parts = relative.iter();
+    let Some(first) = parts.next() else {
+        return true;
+    };
+    if !DATE.is_match(&first.to_string_lossy()) {
+        return false;
+    }
+    if parts
+        .next()
+        .is_some_and(|p| p.to_string_lossy().starts_with('.'))
+    {
+        return false;
+    }
+    parts
+        .next()
+        .is_none_or(|p| p.eq_ignore_ascii_case("outputs"))
+}
+
+/// Rescan an affected task together: its cover, HTML title and media albums
+/// depend on its siblings. An ordinary folder only needs its changed entries.
+/// A structural rename, unfamiliar path or large burst requests a full pass.
+pub fn update(
+    root: &Path,
+    default: bool,
+    scope: &str,
+    codex: &Path,
+    old: &[Item],
+    paths: &HashSet<PathBuf>,
+) -> Result<Option<Inventory>, String> {
+    let mut projects = HashSet::new();
+    let mut direct = HashSet::new();
+    for path in paths {
+        let Ok(rel) = path.strip_prefix(root) else {
+            return Ok(None);
+        };
+        if rel
+            .components()
+            .any(|c| !matches!(c, std::path::Component::Normal(_)))
+        {
+            return Ok(None);
+        }
+        let mut parts = rel.iter();
+        let Some(first) = parts.next() else {
+            return Ok(None);
+        };
+        let day = root.join(first);
+        if (default || scope != "top") && DATE.is_match(name(&day)) {
+            let Some(project) = parts.next() else {
+                return Ok(None);
+            };
+            if project.to_string_lossy().starts_with('.') {
+                continue;
+            }
+            let Some(part) = parts.next() else {
+                return Ok(None);
+            };
+            if !part.eq_ignore_ascii_case("outputs") {
+                continue;
+            }
+            if !default && parts.next().is_none() {
+                return Ok(None);
+            }
+            projects.insert(day.join(project));
+        } else if !default && scope != "outputs" {
+            direct.insert(day);
+        }
+    }
+    if projects.len() > 64 || direct.len() > 256 {
+        return Ok(None);
+    }
+    let tag = &native::profile_tag(text(root)?);
+    let mut inventory = Inventory::default();
+    let mut retained_links = HashMap::new();
+    let mut known = HashSet::new();
+    for f in old {
+        let path = Path::new(&f.path);
+        if direct.contains(path) {
+            continue;
+        }
+        if !projects.is_empty() {
+            if let Some(project) = path.ancestors().take(4).find(|p| projects.contains(*p)) {
+                if known.insert(project.to_path_buf()) && !f.thread.is_empty() {
+                    retained_links.insert(
+                        project.to_path_buf(),
+                        (
+                            f.thread.clone(),
+                            if f.named_thread {
+                                f.title.clone()
+                            } else {
+                                String::new()
+                            },
+                        ),
+                    );
+                }
+                continue;
+            }
+        }
+        inventory.items.push(f.clone());
+    }
+    let mut groups = vec![];
+    for dir in projects {
+        let Some(date) = dir.parent() else {
+            return Ok(None);
+        };
+        let out = dir.join("outputs");
+        if !inventory.directory(date) || !inventory.directory(&dir) || !inventory.directory(&out) {
+            return Ok(None);
+        }
+        let paths = inventory.list(&out);
+        inventory.collect(&dir, name(date), paths, tag, &mut groups);
+    }
+    if groups.iter().any(|g| !known.contains(&g.dir)) {
+        if default {
+            retained_links = sessions(codex, &groups);
+        } else if scope != "outputs" {
+            // The first task in an ordinary date-named folder changes whether
+            // the folder itself belongs in the top-level view.
+            return Ok(None);
+        }
+    }
+    if !direct.is_empty() {
+        // Fall back to full enumeration on unexpected casing or indirection.
+        let mut actual = Vec::new();
+        for path in direct {
+            match fs::symlink_metadata(&path) {
+                Ok(info) if plain(&info) => {
+                    if dunce::canonicalize(&path).ok().as_ref() != Some(&path) {
+                        return Ok(None);
+                    }
+                    actual.push(path)
+                }
+                Ok(_) => (),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+                Err(_) => return Ok(None),
+            }
+        }
+        inventory.collect(root, "", actual, tag, &mut groups);
+    }
+    assemble(groups, retained_links, default, tag, &mut inventory)?;
+    Ok(Some(inventory))
+}
+
+fn assemble(
+    groups: Vec<Group>,
+    sessions: HashMap<PathBuf, (String, String)>,
+    default: bool,
+    tag: &str,
+    inventory: &mut Inventory,
+) -> Result<(), String> {
     for group in groups {
         let mut files = group.files;
         let mut pages = HashMap::new();
@@ -287,7 +524,8 @@ pub fn scan(root: &Path, default: bool, scope: &str, codex: &Path) -> Result<Vec
         }
         let (thread, title) = sessions.get(&group.dir).cloned().unwrap_or_default();
         let project = name(&group.dir).to_owned();
-        let title = if !title.is_empty() {
+        let named_thread = !title.is_empty();
+        let title = if named_thread {
             title
         } else if group.day.is_empty() {
             project.clone()
@@ -302,13 +540,16 @@ pub fn scan(root: &Path, default: bool, scope: &str, codex: &Path) -> Result<Vec
                 if !meta.folder {
                     continue;
                 }
-                let Ok(list) = entries(folder) else { continue };
+                if !directory(folder) {
+                    continue;
+                }
+                let list = inventory.list(folder);
                 if list.iter().all(|p| {
                     name(p).starts_with('.')
                         || (matches!(kind(&extension(p)), "image" | "video")
                             && fs::symlink_metadata(p).is_ok_and(|m| plain(&m) && m.is_file()))
                 }) {
-                    extra.extend(files_in(list, tag));
+                    extra.extend(inventory.files_in(list, tag));
                 }
             }
             files.extend(extra);
@@ -329,7 +570,7 @@ pub fn scan(root: &Path, default: bool, scope: &str, codex: &Path) -> Result<Vec
                 group.day.clone()
             };
             let file = text(&path)?.to_owned();
-            result.push(Item {
+            inventory.items.push(Item {
                 id: key(&file),
                 name: name(&path).to_owned(),
                 path: file,
@@ -345,15 +586,16 @@ pub fn scan(root: &Path, default: bool, scope: &str, codex: &Path) -> Result<Vec
                 ext,
                 folder: meta.folder,
                 local: meta.local,
+                named_thread,
             });
         }
     }
-    result.sort_by(|a, b| {
+    inventory.items.sort_by(|a, b| {
         b.modified
             .total_cmp(&a.modified)
             .then_with(|| a.path.cmp(&b.path))
     });
-    Ok(result)
+    Ok(())
 }
 
 fn session_path(p: &Path, id: &str) -> Option<PathBuf> {

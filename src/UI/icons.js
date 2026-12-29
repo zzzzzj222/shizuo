@@ -1,4 +1,5 @@
 const paths = {
+ importFile:'M12 3v12m-5-5 5 5 5-5M4 15v4q0 2 2 2h12q2 0 2-2v-4',
  bookmark:'M6 3h12q1 0 1 1v17l-7-5-7 5V4q0-1 1-1Z',
  undo:'M9 5 3 11l6 6M4 11h10q7 0 7 8',
  select:'M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2ZM7 12l3.5 3.5L17 9',

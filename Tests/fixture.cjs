@@ -55,7 +55,8 @@ async function fakePage(browser,settings={}) {
       if(state.saveDelay)await new Promise(r=>setTimeout(r,state.saveDelay))
       state.prefs=req.data
       return true
-    case 'scan': if(state.fail)throw Error('测试文件夹无权读取');return {path:state.location,isDefault:state.isDefault,items:JSON.stringify(state.files)}
+    case 'importPlan':return state.importPlan||false
+    case 'scan': if(state.scan)return state.scan(req);if(state.fail)throw Error('测试文件夹无权读取');return {path:state.location,isDefault:state.isDefault,items:JSON.stringify(state.files)}
     case 'thumb':
       if(state.images)return state.images[id]||""
       if(state.delay) await new Promise(r=>setTimeout(r,state.delay))
@@ -64,6 +65,7 @@ async function fakePage(browser,settings={}) {
       return parseInt(id,16)%2===1?first:second
     case 'excerpt':return {text:state.text?.[id]||'',cut:false}
     case 'read':
+      if(state.read)return state.read(req)
       if(state.readDelay)await new Promise(r=>setTimeout(r,state.readDelay))
       return id===ids(2)?state.ocr:state.text?.[id]||''
     case 'open':return 'opened'

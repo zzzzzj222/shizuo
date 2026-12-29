@@ -8,7 +8,7 @@ function trayBody(picks){
   const missing=ids.filter(id=>!get(id)).length
   const summary=changeSummary(ids)
   const changes=ids.filter(id=>available(id)&&prefs.changes[id])
-  const warning=missing?`<div class="notice warning"><span>${missing} 项不在当前资料库，已保留编号。</span>${btn('forgetMissing',null,'移除缺件','plain link small')}</div>`:''
+  const warning=missing?`<div class="notice warning"><span>${missing} 项${unreadable?'暂未读到':'不在当前资料库'}，已保留编号。</span>${unreadable?btn('refresh','refresh','重试','plain link small'):btn('forgetMissing',null,'移除缺件','plain link small')}</div>`:''
   const updates=ids.length&&!missing&&summary?`<div class="notice fileChanges"><span>${esc(summary)}</span>${changes.length?btn('acceptChanges','check','已核对','plain link small'):''}</div>`:''
   const undo=trayUndo?`<div class="notice">${esc(trayUndo.message)}${btn('undoTray','undo','撤销','plain link small')}</div>`:''
   const carry=previousTray?btn('carryOver','undo','带入「'+previousTray.name+'」的要求与引用','plain link small'):''
@@ -41,12 +41,18 @@ function trayFooter(picks){
     ${btn('prompt','copy','复制续作指令','primary',disable)}
   </div>`
 }
+function syncTrayFooter(){
+  const disabled=blockedPrompt()
+  for(const button of $$('#panel .footButtons button')){
+    button.disabled=button.dataset.act==='files'?!prefs.tray.some(available):disabled
+  }
+}
 function pickRow(key,i,total){
   const a=available(key), id=dataID(key), marker=prefs.changes[key]
   const row=a?`<button class="pickTitle" data-act="trayItem" ${id} title="${esc(shortPath(a))}">${media(a,'tiny')}<div><b>${esc(a.name)}</b>
     <span>${esc(marker?.type==='moved'?'已移动 · 原名 '+marker.from:marker?'文件已更新 · '+firstTitle(a):a.distinction||firstTitle(a))}</span></div></button>`:
     `<button class="pickTitle problem" data-act="repair" ${id}><span class="tiny">${icon('folder',22)}</span>
-      <div><b>${esc(referenceName(key))}</b><span>${conflicts.has(key)?'同名文件已被替换':'找不到原件'}</span></div></button>
+      <div><b>${esc(referenceName(key))}</b><span>${conflicts.has(key)?'同名文件已被替换':unreadable?'暂未读到，请重试':'找不到原件'}</span></div></button>
       ${btn('repair',null,conflicts.has(key)?'核对原件':'重新定位','plain link small',id)}`
   return `<div class="pick" role="listitem" aria-posinset="${i+1}" aria-setsize="${total}">
     <span class="sequence">${i+1}</span>${row}
@@ -157,6 +163,7 @@ function plansBody(){
   return undo+'<p class="planHint">打开方案会替换续作台的文件和修改要求，可以撤销。</p>'+prefs.plans.map((plan,i)=>{
     const status=changeSummary(plan.ids)||plan.ids.length+' 项'
     return `<div class="plan"><div><b>${esc(plan.title)}</b><span>${esc(status)}${plan.draft?' · '+esc(plan.draft):''}</span></div>
+      ${desktop?btn('exportPlan',null,'导出','plain small','data-plan="'+i+'" aria-label="导出方案「'+esc(plan.title)+'」"'):''}
       ${btn('loadPlan',null,'打开','plain link small','data-plan="'+i+'"')}
       ${mini('deletePlan','x','移除方案','data-plan="'+i+'"')}</div>`
   }).join('')

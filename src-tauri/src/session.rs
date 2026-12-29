@@ -2,15 +2,16 @@ use crate::{
     catalog::{self, Item},
     media, native,
     profiles::Profiles,
+    watch::{Monitor, Wake},
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
-    collections::HashMap,
+    collections::{BTreeSet, HashMap},
     path::PathBuf,
     sync::{
         atomic::{AtomicU64, Ordering},
-        Arc, Mutex, MutexGuard,
+        Arc, Mutex, MutexGuard, OnceLock,
     },
 };
 
@@ -29,10 +30,14 @@ pub struct Request {
     pub scope: String,
     pub large: bool,
     pub reset: bool,
+    pub delta: bool,
+    pub full: bool,
 }
 struct Snapshot {
     revision: String,
     items: Vec<Item>,
+    scope: String,
+    unreadable: BTreeSet<PathBuf>,
     by_id: HashMap<String, usize>,
 }
 impl Snapshot {
@@ -44,10 +49,12 @@ struct Book {
     profiles: Profiles,
     snapshot: Option<Arc<Snapshot>>,
     generation: u64,
+    monitor: Option<Monitor>,
 }
 pub struct Session {
     book: Mutex<Book>,
     copies: AtomicU64,
+    wake: OnceLock<Wake>,
 }
 type Result<T> = std::result::Result<T, String>;
 impl Session {
@@ -57,8 +64,10 @@ impl Session {
                 profiles,
                 snapshot: None,
                 generation: 0,
+                monitor: None,
             }),
             copies: AtomicU64::new(0),
+            wake: OnceLock::new(),
         }
     }
     fn lock(&self) -> Result<MutexGuard<'_, Book>> {
@@ -74,12 +83,16 @@ impl Session {
         if old != book.profiles.root {
             book.generation += 1;
             book.snapshot = None;
+            book.monitor = None;
             self.copies.fetch_add(1, Ordering::SeqCst);
         }
         Ok(reply)
     }
+    pub fn on_change(&self, wake: impl Fn() + Send + Sync + 'static) {
+        let _ = self.wake.set(Arc::new(wake));
+    }
     fn scan(&self, req: &Request) -> Result<Value> {
-        let (root, default, codex, epoch) = {
+        let (root, default, codex, epoch, previous, mut monitor) = {
             let mut b = self.lock()?;
             b.generation += 1;
             (
@@ -87,17 +100,50 @@ impl Session {
                 b.profiles.root == b.profiles.default,
                 b.profiles.codex.clone(),
                 b.generation,
+                b.snapshot.clone(),
+                b.monitor.take(),
             )
         };
-        let items = catalog::scan(&root, default, &req.scope, &codex)?;
+        // On a failed scan the monitor drops. Reconnecting always starts with
+        // a full pass, even if there is an old snapshot of this same path.
+        catalog::check_root(&root)?;
+        if req.delta && !monitor.as_ref().is_some_and(|m| m.healthy(&root)) {
+            monitor = Monitor::new(&root, default, &codex, self.wake.get().cloned());
+        }
+        let batch = monitor.as_mut().and_then(Monitor::take);
+        let base = previous
+            .as_ref()
+            .filter(|s| s.revision == req.revision && s.scope == req.scope);
+        let mut partial = None;
+        if let (Some(paths), Some(old)) = (
+            batch,
+            base.filter(|s| req.delta && !req.full && s.unreadable.is_empty()),
+        ) {
+            if paths.is_empty() {
+                let mut b = self.lock()?;
+                if b.generation != epoch {
+                    return Err(SWITCHED.into());
+                }
+                b.monitor = monitor;
+                return Ok(json!({"unchanged":true}));
+            }
+            partial = catalog::update(&root, default, &req.scope, &codex, &old.items, &paths)?;
+        }
+        let catalog::Inventory { items, unreadable } = if let Some(result) = partial {
+            result
+        } else {
+            let result = catalog::inventory(&root, default, &req.scope, &codex)?;
+            if let Some(m) = &mut monitor {
+                m.verified();
+            }
+            result
+        };
         let mut b = self.lock()?;
         if b.generation != epoch {
             return Err(SWITCHED.into());
         }
-        if b.snapshot
-            .as_ref()
-            .is_some_and(|s| s.revision == req.revision && s.items == items)
-        {
+        b.monitor = monitor;
+        if base.is_some_and(|s| s.items == items && s.unreadable == unreadable) {
             return Ok(json!({"unchanged":true}));
         }
         let by_id = items
@@ -109,11 +155,45 @@ impl Session {
             revision: uuid::Uuid::new_v4().to_string(),
             items,
             by_id,
+            unreadable,
+            scope: req.scope.clone(),
         });
         b.snapshot = Some(snapshot.clone());
         drop(b);
-        let payload = serde_json::to_string(&snapshot.items).map_err(|_| "无法读取作品列表")?;
-        Ok(json!({"path":root,"items":payload,"isDefault":default,"revision":snapshot.revision}))
+        let examples: Vec<_> = snapshot
+            .unreadable
+            .iter()
+            .take(3)
+            .filter_map(|p| p.strip_prefix(&root).ok())
+            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .collect();
+        let mut reply = json!({"path":root,"isDefault":default,"revision":snapshot.revision,
+            "unreadable":snapshot.unreadable.len(),"examples":examples});
+        if let Some(old) = base.filter(|_| req.delta) {
+            const LIMIT: usize = 512;
+            let updated: Vec<_> = snapshot
+                .items
+                .iter()
+                .filter(|f| old.get(&f.id) != Some(*f))
+                .take(LIMIT + 1)
+                .collect();
+            let removed: Vec<_> = old
+                .items
+                .iter()
+                .filter(|f| !snapshot.by_id.contains_key(&f.id))
+                .map(|f| &f.id)
+                .take(LIMIT + 1)
+                .collect();
+            if updated.len() + removed.len() <= LIMIT {
+                reply["base"] = json!(old.revision);
+                reply["updated"] = json!(updated);
+                reply["removed"] = json!(removed);
+                return Ok(reply);
+            }
+        }
+        reply["items"] =
+            Value::String(serde_json::to_string(&snapshot.items).map_err(|_| "无法读取作品列表")?);
+        Ok(reply)
     }
     fn snapshot(&self) -> Result<(PathBuf, Arc<Snapshot>)> {
         let b = self.lock()?;
@@ -167,6 +247,27 @@ impl Session {
                 Ok(json!(true))
             }
             "scan" => self.scan(&req),
+            "confirmPlan" => {
+                let (root, snapshot) = self.snapshot()?;
+                if req.revision != snapshot.revision
+                    || req.ids.is_empty()
+                    || !req
+                        .ids
+                        .iter()
+                        .all(|id| snapshot.get(id).is_some_and(|f| catalog::current(f, &root)))
+                {
+                    return Err("原件已变动，请刷新资料库后再关联".into());
+                }
+                if !self
+                    .lock()?
+                    .snapshot
+                    .as_ref()
+                    .is_some_and(|s| Arc::ptr_eq(s, &snapshot))
+                {
+                    return Err(SWITCHED.into());
+                }
+                Ok(Value::Bool(true))
+            }
             "copyDraft" | "files" | "text" => self.copy(&req),
             _ => {
                 let (root, snapshot) = self.snapshot()?;

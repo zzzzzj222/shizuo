@@ -9,6 +9,8 @@ mod profiles;
 mod session;
 #[cfg(test)]
 mod tests;
+mod transfer;
+mod watch;
 
 use serde_json::{json, Value};
 use session::{Request, Session};
@@ -54,8 +56,25 @@ async fn local(
             Ok(json!(true))
         }
         "load" => {
+            session.on_change(move || {
+                let _ = window.eval("window.libraryChanged?.()");
+            });
             life.ready.store(true, Ordering::SeqCst);
             blocking(move || session.run(req)).await
+        }
+        "importPlan" | "exportPlan" => {
+            let export = req.op == "exportPlan";
+            let Some(path) = plan_path(&window, export).await else {
+                return Ok(Value::Bool(false));
+            };
+            blocking(move || {
+                if export {
+                    transfer::write(&path, &req.data)
+                } else {
+                    transfer::read(&path)
+                }
+            })
+            .await
         }
         "source" => {
             let folder = if req.reset {
@@ -96,7 +115,7 @@ async fn local(
             if req.data.starts_with("FAIL") {
                 life.allow_exit.store(true, Ordering::SeqCst);
                 window.app_handle().exit(1);
-            } else if req.data == "PASS create" {
+            } else if matches!(req.data.as_str(), "PASS create" | "PASS erase") {
                 window.close().map_err(|_| "无法关闭窗口")?;
             } else if req.data == "PASS reopen" {
                 window.app_handle().exit(0);
@@ -109,6 +128,32 @@ async fn local(
         }
         _ => blocking(move || session.run(req)).await,
     }
+}
+#[cfg(not(feature = "smoke"))]
+async fn plan_path(window: &WebviewWindow, export: bool) -> Option<std::path::PathBuf> {
+    let dialog = rfd::AsyncFileDialog::new()
+        .set_parent(window)
+        .add_filter("拾作方案", &["shizuo"]);
+    let file = if export {
+        dialog
+            .set_title("导出方案到新文件")
+            .set_file_name("拾作方案.shizuo")
+            .save_file()
+            .await
+    } else {
+        dialog.set_title("导入拾作方案").pick_file().await
+    };
+    file.map(|chosen| chosen.path().to_owned())
+}
+
+// Replace only the OS picker in isolated builds. Exercise the same native
+// validation, on-disk format, relinking and persistence through the WebView.
+#[cfg(feature = "smoke")]
+async fn plan_path(_: &WebviewWindow, _: bool) -> Option<std::path::PathBuf> {
+    let home = std::path::PathBuf::from(std::env::var_os("SHIZUO_SMOKE_HOME")?);
+    home.join("fixture.marker")
+        .is_file()
+        .then(|| home.join("海岸线.shizuo"))
 }
 async fn blocking<F>(job: F) -> Result<Value, String>
 where
