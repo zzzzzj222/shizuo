@@ -1,0 +1,4 @@
+{
+  "identifier": "local.shizuo.desktop",
+  "bundle": { "targets": ["nsis", "msi"] }
+}

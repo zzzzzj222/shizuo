@@ -1,6 +1,6 @@
 ---
 name: 拾作
-description: 以浅海绿导航和层叠封面呈现本地作品的 macOS 资料库。
+description: 以浅海绿导航和层叠封面呈现本地作品的 跨平台桌面资料库。
 colors:
   green: "#007762"
   sea: "#006854"
@@ -72,6 +72,16 @@ colors:
   browser-title: "#143f3a"
   excerpt: "#213c38"
 typography:
+  windows-body:
+    fontFamily: '"Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif'
+    fontSize: "14px"
+    fontWeight: 400
+    lineHeight: 1.5
+  windows-code:
+    fontFamily: 'Consolas, monospace'
+    fontSize: "13px"
+    fontWeight: 400
+    lineHeight: 1.7
   headline:
     fontFamily: '-apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif'
     fontSize: "27px"
@@ -244,13 +254,13 @@ components:
 
 墨绿黑承载标题和正文，蓝灰色承载日期及计数，较浅的灰绿用于分组名和输入提示。白底和浅海绿侧栏之间保留细分界，悬停行用雾白底色。封面上的白色数量压在半透明深色底上。
 
-深色外观随 macOS 切换。画布用深海绿，工具区略亮，主要操作换为浅玉绿配深色文字。两种外观都保持作品图片原有颜色。
+深色外观随操作系统切换。画布用深海绿，工具区略亮，主要操作换为浅玉绿配深色文字。两种外观都保持作品图片原有颜色。
 
 **The Selection Rule.** 用绿色配合轮廓、下划线或勾选图标标出当前状态，保留红心表示收藏。
 
 ## Typography
 
-跟随 macOS 系统字体，中文回退到苹方。主标题（27px，650）最醒目，对话框标题（17px，610）和作品名（15px，590）各降一级。正文与操作共用字号（14px），用字重区分。日期与类型（12.5px）使用较宽的行距。代码预览采用等宽字体。
+Mac 跟随系统字体，中文回退到苹方。Windows 优先使用 Segoe UI 和微软雅黑，代码预览使用 Consolas。主标题（27px，650）最醒目，对话框标题（17px，610）和作品名（15px，590）各降一级。正文与操作共用字号（14px），用字重区分。日期与类型（12.5px）使用较宽的行距。代码预览采用等宽字体。
 
 **The Filename Rule.** 列表与网格将长名称截为一行，详情中的文件名允许换行和选取。
 
@@ -287,3 +297,7 @@ components:
 - **Do** 在缩略图上区分当前浏览的描边和已加入续作台的圆点。
 - **Don't** 给单个文件加上成组封面的衬片。
 - **Don't** 把悬停当作显示操作的唯一途径。
+
+## 平台习惯
+
+Windows 保留系统标题栏、窗口贴靠、资源管理器和 Ctrl 快捷键。Mac 保留接近标题栏的留白、访达、快速查看与 Command 快捷键。两端的原件编号、资料库设置和保存提示遵循同一套规则。

@@ -1,0 +1,40 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "拾作",
+  "version": "2.0.0",
+  "identifier": "local.shizuo.mac",
+  "build": {
+    "frontendDist": "../desktop-ui",
+    "beforeBuildCommand": "node scripts/prepare.cjs",
+    "beforeDevCommand": "node scripts/prepare.cjs"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main", "create": false,
+        "title": "拾作",
+        "width": 1260, "height": 838, "minWidth": 790, "minHeight": 535,
+        "center": true, "resizable": true, "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self'; connect-src 'self' ipc: http://ipc.localhost; base-uri 'none'; object-src 'none'; frame-src 'none'",
+      "capabilities": []
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app", "nsis", "msi"],
+    "publisher": "Shizuo",
+    "category": "Productivity",
+    "copyright": "Shizuo Contributors",
+    "icon": ["icons/icon.png", "icons/icon.ico", "icons/icon.icns"],
+    "macOS": { "minimumSystemVersion": "14.0", "signingIdentity": "-" },
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
+      "wix": { "language": "zh-CN" },
+      "nsis": { "installMode": "currentUser", "languages": ["SimpChinese","English"], "displayLanguageSelector": true }
+    }
+  }
+}

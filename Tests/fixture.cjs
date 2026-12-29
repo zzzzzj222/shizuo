@@ -49,7 +49,7 @@ async function fakePage(browser,settings={}) {
    seen.push(req)
    if (op===state.throwOp)throw Error('模拟 '+op+' 失败')
    switch(op) {
-    case 'load':return {prefs:state.prefs,profile:active,path:active,isDefault:state.isDefault,limit:state.limit}
+    case 'load':return {prefs:state.prefs,profile:active,path:active,isDefault:state.isDefault,limit:state.limit,platform:state.platform,version:state.version}
     case 'save':
       if(req.profile!==active)throw Error('保存到了错误的资料库')
       if(state.saveDelay)await new Promise(r=>setTimeout(r,state.saveDelay))
@@ -72,11 +72,12 @@ async function fakePage(browser,settings={}) {
       profiles.set(active,state.prefs)
       active=state.location
       state.prefs=profiles.get(active)||'{}'
-      return {prefs:state.prefs,profile:active,path:active,isDefault:state.isDefault,limit:state.limit}
+      return {prefs:state.prefs,profile:active,path:active,isDefault:state.isDefault,limit:state.limit,platform:state.platform,version:state.version}
     default:return true
    }
  })
- await page.addInitScript(()=>{ Object.defineProperty(window,'webkit',{value:{messageHandlers:{local:{postMessage:req=>window.__bridge(req)}}},configurable:true})})
+ if(state.platform)await page.addInitScript(()=>{window.__TAURI__={core:{invoke:(method,{req})=>window.__bridge(req)}}})
+ else await page.addInitScript(()=>{ Object.defineProperty(window,'webkit',{value:{messageHandlers:{local:{postMessage:req=>window.__bridge(req)}}},configurable:true})})
  await page.goto(loc)
  await page.waitForSelector('#tools #sort')
  return {page,state,seen,errors}

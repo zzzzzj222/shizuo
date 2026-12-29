@@ -468,3 +468,26 @@ summary{line-height:25px}
   #toast{background:var(--ink);color:var(--paper)}
   button:focus-visible,summary:focus-visible,select:focus-visible,label.sort:has(:focus-visible),input[type=checkbox]:focus-visible{outline-color:var(--green)}
 }
+
+/* Keep the Windows title bar native so system snapping and scale settings work. */
+:root.windows{font-family:"Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif}
+.windows kbd{font-family:"Segoe UI",sans-serif}
+.windows .topDrag{display:none}
+.windows header{padding-top:22px}
+.windows .identity{padding-top:25px}
+.windows .excerpt pre:not(.code){font-family:"Segoe UI","Microsoft YaHei UI",sans-serif}
+.windows .excerpt.code pre{font-family:Consolas,monospace}
+.windows .search kbd{font-size:11px}
+.windows .dialogTop h2{min-width:0}
+.windows .keys kbd{font-size:12px}
+#peek{width:min(94vw,1420px);height:92vh}
+#peek .dialogTop h2{flex:1}
+.peekBody{display:grid;place-items:center;min-height:0;flex:1;color:var(--dim);background:var(--soft);padding:15px;overflow:auto;text-align:center}
+.peekBody:focus-visible{outline:2px solid var(--green);outline-offset:-3px}
+.peekBody img{max-width:100%;max-height:calc(92vh - 107px);object-fit:contain}
+.peekBody pre{margin:0 auto;align-self:start;width:min(100%,72ch);white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8;color:var(--ink);text-align:left;padding:18px}
+@media(max-width:950px){
+  .windows header{padding-top:15px}
+  .windows .identity{padding-top:17px}
+  .windows .search kbd{display:none}
+}

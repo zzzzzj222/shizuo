@@ -14,7 +14,7 @@ const comparable=files=>files.length===2&&files.every(a=>visual(a)||a.ext==='pdf
 
 // The macOS Edit menu can consume a shortcut before WKWebView gets keydown.
 window.editSelection=key=>{
-  if(el.detail.open||el.panel.open||el.repair.open||el.compare.open||document.activeElement.matches('input,textarea,select'))return false
+  if(el.peek.open||el.detail.open||el.panel.open||el.repair.open||el.compare.open||document.activeElement.matches('input,textarea,select'))return false
   if(key==='a'&&displays.length){pickAll();return true}
   if(key==='c'&&chosen.size){act('copyChosen').catch(report);return true}
   return false
@@ -144,5 +144,5 @@ async function addChosen(){
   }
   if(added.length)trayUndo=null
   finishSelection()
-  toast(added.length?'已加入 '+added.length+' 项 · ⌘J 查看':'所选文件已在续作台')
+  toast(added.length?'已加入 '+added.length+' 项 · '+shortcut('J')+' 查看':'所选文件已在续作台')
 }

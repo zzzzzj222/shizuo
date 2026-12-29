@@ -12,6 +12,8 @@ const pendingTexts=new Map()
 const sessionUndo=new Map()
 
 function useProfile(data){
+  stopLocalOcr()
+  configureDesktop(data)
   const incoming=JSON.parse(data.prefs||'{}')
   if(!incoming||Array.isArray(incoming)||typeof incoming!=='object')throw Error('无法读取本地记录')
   profileID=data.profile||data.path
@@ -39,7 +41,7 @@ function showSaveState(){
   if(!warning)return
   warning.hidden=!saveFailure
   if(!saveFailure){warning.replaceChildren();return}
-  const parent=[el.compare,el.repair,el.panel,el.detail].find(d=>d?.open)
+  const parent=[el.peek,el.compare,el.repair,el.panel,el.detail].find(d=>d?.open)
   if(parent&&warning.parentNode!==parent)parent.querySelector('.dialogTop').after(warning)
   else if(!parent&&warning.parentNode!==el.tools.parentNode)$('#tools').after(warning)
   const html=`<span><strong>未保存</strong>　${esc(saveFailure)}</span>
@@ -122,7 +124,7 @@ async function switchLibrary(reset){
     sessionUndo.set(profileID,{trayUndo,deletedPlan})
     previousTray=prefs.tray.length||prefs.draft?{
       ids:[...prefs.tray],draft:prefs.draft,names:prefs.tray.map(referenceName),
-      name:source.split('/').filter(Boolean).pop()||'上个资料库'
+      name:pathParts(source).split('/').filter(Boolean).pop()||'上个资料库'
     }:null
     while(el.detail.open||el.panel.open||el.repair.open)closeTop()
     useProfile(next)

@@ -135,7 +135,7 @@ struct Library {
 
     // A secondary local identifier for a missing path. Do not match hard links,
     // different libraries, or files that merely have the same contents or name.
-    private static func identity(_ meta: URLResourceValues, root: String) -> String? {
+    static func identity(_ meta: URLResourceValues, root: String) -> String? {
         guard meta.isRegularFile == true, meta.volumeIsLocal == true, meta.linkCount == 1,
               let volume = meta.volumeUUIDString, let file = meta.fileIdentifier, file != 0,
               let created = meta.creationDate else { return nil }
@@ -146,7 +146,7 @@ struct Library {
         try fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles)
     }
 
-    private static func values(_ url: URL) -> URLResourceValues? {
+    static func values(_ url: URL) -> URLResourceValues? {
         guard let v = try? url.resourceValues(forKeys: keys),
               v.isSymbolicLink != true, v.isAliasFile != true, v.isHidden != true,
               v.isPackage != true, !url.lastPathComponent.hasPrefix(".")

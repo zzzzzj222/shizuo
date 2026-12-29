@@ -1,0 +1,73 @@
+'use strict'
+const {fakePage,newBrowser,files}=require('./fixture.cjs')
+const assert=require('node:assert/strict')
+const path=require('node:path')
+const suite=async()=>{
+  const browser=await newBrowser('chromium')
+  try{
+    const location='C:\\Users\\测试 用户\\OneDrive\\Documents\\Codex'
+    const examples=files.map(f=>({...f,path:f.path.replace('/Users/fixture/Documents/Codex',location).replaceAll('/','\\')}))
+    const doc={...examples[13],name:'样稿 2026.md',path:examples[13].path.replace(examples[13].name,'样稿 2026.md'),ext:'md'}
+    examples[13]=doc
+    const {page:p,seen,errors}=await fakePage(browser,{location,platform:'windows',version:'2.0.0',files:examples,text:{[doc.id]:'真实的本地文字'}})
+    const loc=s=>p.locator(s),key=k=>p.keyboard.press(k)
+    const shot=async label=>{
+      if(process.env.SHIZUO_SHOTS)await p.screenshot({path:path.join(process.env.SHIZUO_SHOTS,label+'.png')})
+    }
+    assert.equal(await p.evaluate(()=>groups.size),13)
+    assert.match(await loc('header kbd').innerText(),/Ctrl/)
+    await shot('windows')
+    await key('Control+f')
+    assert(await loc('#q:focus').count())
+    await loc('#q').fill('样稿 2026.md')
+    await p.waitForFunction(()=>displays.length===1)
+    await loc('.hit').focus()
+    await key('Space')
+    await loc('#peek pre').waitFor()
+    assert.equal(await loc('#peek pre').textContent(),'真实的本地文字')
+    await key('Escape')
+    await loc('.hit').click()
+    assert.equal(await loc('#detail [data-act=finder]').innerText(),'在资源管理器中显示')
+    await loc('#detail [data-act=finder]').click()
+    assert.equal(seen.findLast(a=>a.op==='finder').id,doc.id)
+    await loc('#detail [data-act=path]').click()
+    assert.equal(seen.findLast(a=>a.op==='text').text,doc.path)
+    await loc('#detail [data-act=mark]').click()
+    await key('Control+j')
+    await loc('#draft').fill('保持原件不变')
+    await loc('[data-act=prompt]').click()
+    await p.waitForFunction(()=>document.querySelector('#toast').textContent.includes('指令已复制'))
+    const text=seen.findLast(a=>a.op==='text').text
+    assert(text.includes(doc.path)&&text.includes('保持原件不变')&&!text.includes('Mac'))
+    await key('Escape');await key('Escape')
+    await key('Control+,')
+    assert(await loc('#panel').innerText().then(t=>t.includes('2.0.0')))
+    await key('Escape')
+    await key('Control+/')
+    assert(!(await loc('#panel').innerText()).includes('⌘'))
+    await key('Escape')
+    await key('Control+f')
+    await loc('#q').fill('')
+    await p.waitForFunction(()=>terms.length===0)
+    await loc('.hit').first().focus()
+    await key('Control+a')
+    await key('Control+c')
+    await p.waitForFunction(()=>document.querySelector('#toast').textContent.includes('已复制 17'))
+    assert.equal(seen.findLast(a=>a.op==='files').ids.length,17)
+    await key('Escape')
+    for(const [width,height,colorScheme] of [[790,535,'light'],[1090,605,'dark'],[1536,864,'light']]){
+      await p.setViewportSize({width,height})
+      await p.emulateMedia({colorScheme})
+      await key('Control+j')
+      await loc('#panel .footButtons').waitFor()
+      await p.waitForTimeout(120)
+      const overflow=await p.evaluate(()=>[...document.querySelectorAll('header,#tools,#panel,.footButtons')].filter(n=>n.scrollWidth>n.clientWidth+1||n.getBoundingClientRect().bottom>innerHeight).map(n=>n.id||n.className))
+      assert.deepEqual(overflow,[])
+      await shot('windows-tray-'+width)
+      await key('Escape')
+    }
+    assert.deepEqual(errors,[])
+    console.log('PASS Windows paths, spaces, groups, Explorer, Ctrl shortcuts, preview, prompt, appearance and layouts')
+  }finally{await browser.close()}
+}
+suite().catch(e=>{console.error(e);process.exitCode=1})

@@ -1,0 +1,12 @@
+{
+  "bundle": { "targets": ["app"] },
+  "app": {
+    "windows": [
+      {
+        "label": "main", "create": false, "title": "拾作", "titleBarStyle": "Overlay", "hiddenTitle": true,
+        "width": 1260, "height": 838, "minWidth": 790, "minHeight": 535,
+        "center": true, "resizable": true, "dragDropEnabled": false
+      }
+    ]
+  }
+}

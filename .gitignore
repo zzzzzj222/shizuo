@@ -32,3 +32,10 @@ playwright-report/
 sessions/
 outputs/
 work/
+
+# Cross-platform build output
+/desktop-ui/
+/dist/
+/src-tauri/target/
+/src-tauri/gen/
+!/src-tauri/icons/icon.icns

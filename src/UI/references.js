@@ -148,7 +148,10 @@ function resolutionList(query=''){
       list.length>40?'<p>先列出 40 份文件，请输入项目或文件名缩小范围。</p>':'')
   node.scrollTop=0
 }
-const shortPath=a=>a.path.startsWith(source+'/')?a.path.slice(source.length+1):a.path.replace(/^\/Users\/[^/]+/,'~')
+function shortPath(a){
+  const path=pathParts(a.path),base=pathParts(source).replace(/\/$/,'')+'/'
+  return path.startsWith(base)?a.path.slice(base.length):displayPath(a.path)
+}
 function repairReference(id){
   const current=get(id), moved=conflicts.get(id)
   el.repair.dataset.id=id
