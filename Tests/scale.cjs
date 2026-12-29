@@ -76,6 +76,8 @@ const large=Array.from({length:2000},(_,i)=>({
     assert(await loc('.pick').count()<50)
     assert.equal(await loc('.pickTitle').last().getAttribute('data-id'),ids(2099))
     await loc('[data-act=moveUp]').last().click()
+    assert.deepEqual(await p.evaluate(()=>prefs.tray.slice(-2)),[ids(2099),ids(2098)])
+    await p.waitForFunction(()=>stored===edited)
     assert.deepEqual(JSON.parse(state.prefs).tray.slice(-2),[ids(2099),ids(2098)])
     await p.keyboard.press('Escape')
     await p.close()

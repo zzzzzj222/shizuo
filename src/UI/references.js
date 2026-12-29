@@ -33,12 +33,14 @@ function redirectReferences(replacements){
   if(!replacements.size)return
   const swap=id=>replacements.get(id)||id
   const rewrite=ids=>[...new Set(ids.map(swap))]
-  for(const key of ['stars','recents','tray'])prefs[key]=rewrite(prefs[key])
+  for(const key of ['stars','recents'])prefs[key]=rewrite(prefs[key])
+  prefs.tray=prefs.tray.map(swap)
   if(prefs.previousOrder)prefs.previousOrder=prefs.previousOrder.map(swap)
-  for(const plan of prefs.plans)plan.ids=rewrite(plan.ids)
-  if(deletedPlan)deletedPlan.plan.ids=rewrite(deletedPlan.plan.ids)
+  // Numbered slots have already passed canLink. Never silently shrink a plan.
+  for(const plan of prefs.plans)plan.ids=plan.ids.map(swap)
+  if(deletedPlan)deletedPlan.plan.ids=deletedPlan.plan.ids.map(swap)
   if(trayUndo){
-    trayUndo.ids=rewrite(trayUndo.ids)
+    trayUndo.ids=trayUndo.ids.map(swap)
     if(trayUndo.order)trayUndo.order=trayUndo.order.map(swap)
   }
   for(const [oldID,newID] of replacements){
@@ -98,7 +100,7 @@ function reconcileReferences(previous){
   }
   for(const [identity,id] of absent){
     const file=byIdentity.get(identity)
-    if(!unreadable&&id&&file&&!tracked.has(file.id)&&!chosen.has(file.id)){
+    if(!unreadable&&id&&file&&!tracked.has(file.id)&&!chosen.has(file.id)&&canLink(id,file.id)){
       replacements.set(id,file.id)
       if(tracked.has(id))prefs.changes[id]={type:'moved',from:referenceName(id)}
     }
@@ -109,15 +111,18 @@ function reconcileReferences(previous){
   return replacements.size
 }
 
-function canLink(oldID,id){
+// A hidden undo snapshot still owns each numbered slot until it is discarded.
+function numberedLists(){
+  return [prefs.tray,prefs.previousOrder,trayUndo?.ids,trayUndo?.order,deletedPlan?.plan.ids,...prefs.plans.map(p=>p.ids)]
+}
+function canLink(oldID,id,occupied){
   if(id===oldID)return true
-  if(!available(id)||prefs.note[id]&&prefs.note[oldID])return false
-  const includesBoth=list=>list.includes(oldID)&&list.includes(id)
-  return !(chosen.has(oldID)&&chosen.has(id))&&!includesBoth(prefs.tray)&&!prefs.plans.some(p=>includesBoth(p.ids))
+  if(!available(id)||prefs.note[id]&&prefs.note[oldID]||chosen.has(oldID)&&chosen.has(id))return false
+  return occupied?!occupied.has(id):!numberedLists().some(list=>list?.includes(oldID)&&list.includes(id))
 }
 function resolveReference(oldID,id){
   const a=get(id)
-  if(!a||!canLink(oldID,id)){toast('已引用此文件或两份文件都有备注，请选择其他文件');return}
+  if(!a||!canLink(oldID,id)){toast('关联会合并编号或覆盖备注，请选择其他文件');return}
   if(oldID!==id)redirectReferences(new Map([[oldID,id]]))
   conflicts.delete(oldID)
   if(chosen.has(id))chosen.set(id,a.identity)
@@ -135,19 +140,33 @@ function resolveReference(oldID,id){
   }
   toast('已关联「'+a.name+'」')
 }
+function candidateRow(a,action,selected=false){
+  const origin=a.distinction||shortPath(a)
+  return `<div class="sourceChoice">
+    <button class="candidate" data-act="${action}" ${dataID(a.id)} title="${esc(a.path)}">
+      ${icon(a.folder?'folder':categoryOf(a),17)}<span><b>${esc(a.name)}</b><small class="origin">${esc(origin)}</small></span>
+      ${icon(selected?'check':'right',15)}</button>
+    <details><summary aria-label="完整路径，${esc(origin)}">完整路径</summary><div>${esc(a.path)}</div></details>
+  </div>`
+}
 function resolutionList(query=''){
   const id=el.repair.dataset.id, words=trim(query).split(/\s+/)
   const proposed=conflicts.get(id)?.id
+  // A large tray may reserve every candidate. Build the exclusion set once per search.
+  const occupied=new Set()
+  for(const ids of numberedLists())if(ids?.includes(id))for(const key of ids)occupied.add(key)
   const list=[]
+  let blocked=false
   for(const a of all){
     if(a.id===id||a.id===proposed||!words.every(w=>a.searchText.includes(w)||trim(shortPath(a)).includes(w)))continue
-    if(canLink(id,a.id))list.push(a)
+    if(canLink(id,a.id,occupied))list.push(a)
+    else blocked=true
     if(list.length>40)break
   }
   const node=$('#candidates')
-  node.innerHTML=list.slice(0,40).map(a=>`<button class="candidate" data-act="useFile" ${dataID(a.id)}>
-    ${icon(a.folder?'folder':categoryOf(a),17)}<span><b>${esc(a.name)}</b><small>${esc(shortPath(a))}</small></span>${icon('right',15)}</button>`).join('')+
-    (!list.length?'<p>没有可关联的文件。试试其他文件名或修改资料库范围。</p>':
+  node.innerHTML=list.slice(0,40).map(a=>candidateRow(a,'useFile')).join('')+
+    (!list.length&&blocked?'<p>匹配的文件已占用其他编号、另有备注或待核对。请另选一份原件。</p>':
+      !list.length?'<p>没有可关联的文件。试试其他文件名或修改资料库范围。</p>':
       list.length>40?'<p>先列出 40 份文件，请输入项目或文件名缩小范围。</p>':'')
   node.scrollTop=0
 }

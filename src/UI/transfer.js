@@ -102,12 +102,12 @@ function drawSlots(focus=-1){
   const view=$('#panel .picks')
   trayWindow.reset(ids.length,i=>{
     const file=data.files[i], local=available(importing?ids[i]:transfer.localIDs[i])
-    const description=local?shortPath(local):importing?'待选择本库原件':'本机未找到原件'
+    const description=local?(local.distinction||shortPath(local)):importing?'待选择本库原件':'本机未找到原件'
     const args=`data-slot="${i}" aria-label="为第 ${i+1} 份${esc(file.name)}选择本库原件"`
     return `<div class="pick" role="listitem" aria-posinset="${i+1}" aria-setsize="${ids.length}">
       <span class="sequence">${i+1}</span>
       <div class="slotText"><b title="${esc(file.name)}">${esc(file.name)}</b>
-      <span class="${local?'':'unresolved'}" title="${esc(description)}">${esc(description)}</span></div>
+      <span class="${local?'':'unresolved'}" title="${esc(local?.path||description)}">${esc(description)}</span></div>
       ${importing?btn('chooseSlot',null,local?'更换':'选择原件','plain link small',args):''}
       ${importing&&local?mini('clearSlot','x','清除第 '+(i+1)+' 份关联','data-slot="'+i+'"'):''}</div>`
   },view.scrollTop)
@@ -151,9 +151,7 @@ function slotCandidates(){
   }
   const results=exact.concat(others)
   const node=$('#candidates')
-  node.innerHTML=results.slice(0,40).map(a=>`<button class="candidate" data-act="assignSlot" ${dataID(a.id)}>
-    ${icon(a.folder?'folder':categoryOf(a),17)}<span><b>${esc(a.name)}</b><small>${esc(shortPath(a))}</small></span>
-    ${icon(ids[slot]===a.id?'check':'right',15)}</button>`).join('')+
+  node.innerHTML=results.slice(0,40).map(a=>candidateRow(a,'assignSlot',ids[slot]===a.id)).join('')+
     (!results.length?'<p>没有可用文件，请换个关键词或检查资料库范围。</p>':
       results.length>40?'<p>先列出 40 份文件，请输入项目或文件名缩小范围。</p>':'')
   node.scrollTop=0

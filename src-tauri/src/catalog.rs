@@ -4,14 +4,15 @@ use crate::native::{self, Info};
 use chrono::{DateTime, Local};
 use regex::Regex;
 use serde::Serialize;
-use serde_json::Value;
+mod links;
+pub use links::Links;
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
     fs,
-    io::{BufRead, BufReader, Read},
+    io::Read,
     path::{Path, PathBuf},
-    sync::LazyLock,
+    sync::{Arc, LazyLock},
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -33,7 +34,15 @@ pub struct Item {
     #[serde(skip)]
     pub local: bool,
     #[serde(skip)]
-    named_thread: bool,
+    origin: Arc<Origin>,
+}
+
+// The fallback title is shared by the entire group. Removing a session or
+// renaming it must not require reopening the HTML page or reading its siblings.
+#[derive(Debug, PartialEq)]
+struct Origin {
+    dir: PathBuf,
+    fallback: String,
 }
 pub fn key(text: &str) -> String {
     use std::fmt::Write;
@@ -135,6 +144,18 @@ fn extension(path: &Path) -> String {
         .to_lowercase()
 }
 
+#[cfg(test)]
+thread_local! { static INFO_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+#[cfg(test)]
+pub fn take_info_calls() -> usize {
+    INFO_CALLS.take()
+}
+fn file_info(path: &Path, tag: &str) -> Option<Info> {
+    #[cfg(test)]
+    INFO_CALLS.set(INFO_CALLS.get() + 1);
+    native::info(path, tag)
+}
+
 pub fn current(item: &Item, root: &Path) -> bool {
     let path = Path::new(&item.path);
     let Ok(relative) = path.strip_prefix(root) else {
@@ -156,7 +177,7 @@ pub fn current(item: &Item, root: &Path) -> bool {
     if dunce::canonicalize(root).as_deref().ok() != Some(root) {
         return false;
     }
-    native::info(path, &native::profile_tag(root.to_str().unwrap_or(""))).is_some_and(|m| {
+    file_info(path, &native::profile_tag(root.to_str().unwrap_or(""))).is_some_and(|m| {
         m.folder == item.folder
             && m.modified == item.modified
             && m.bytes == item.bytes
@@ -224,6 +245,7 @@ struct Group {
 pub struct Inventory {
     pub items: Vec<Item>,
     pub unreadable: BTreeSet<PathBuf>,
+    pub regrouped: bool,
 }
 impl Inventory {
     fn list(&mut self, dir: &Path) -> Vec<PathBuf> {
@@ -266,7 +288,7 @@ impl Inventory {
             .into_iter()
             .filter(|p| eligible(p) && p.to_str().is_some())
         {
-            if let Some(info) = native::info(&path, tag) {
+            if let Some(info) = file_info(&path, tag) {
                 files.push((path, info));
             } else if fs::symlink_metadata(&path)
                 .is_err_and(|e| e.kind() != std::io::ErrorKind::NotFound)
@@ -308,15 +330,14 @@ pub fn check_root(root: &Path) -> Result<(), String> {
 
 #[cfg(test)]
 pub fn scan(root: &Path, default: bool, scope: &str, codex: &Path) -> Result<Vec<Item>, String> {
-    Ok(inventory(root, default, scope, codex)?.items)
+    let mut result = inventory(root, default, scope)?;
+    if default {
+        Links::default().rebuild(codex, &mut result.items);
+    }
+    Ok(result.items)
 }
 
-pub fn inventory(
-    root: &Path,
-    default: bool,
-    scope: &str,
-    codex: &Path,
-) -> Result<Inventory, String> {
+pub fn inventory(root: &Path, default: bool, scope: &str) -> Result<Inventory, String> {
     check_root(root)?;
     let tag = &native::profile_tag(text(root)?);
     let mut inventory = Inventory::default();
@@ -352,12 +373,7 @@ pub fn inventory(
             .collect();
         inventory.collect(root, "", paths, tag, &mut groups);
     }
-    let links = if default && !groups.is_empty() {
-        sessions(codex, &groups)
-    } else {
-        HashMap::new()
-    };
-    assemble(groups, links, default, tag, &mut inventory)?;
+    assemble(groups, default, tag, &mut inventory)?;
     Ok(inventory)
 }
 
@@ -381,6 +397,71 @@ pub fn relevant(relative: &Path) -> bool {
         .is_none_or(|p| p.eq_ignore_ascii_case("outputs"))
 }
 
+// An in-place edit of a known file directly in outputs cannot change its
+// siblings' names, HTML-derived title or album membership. Require positive
+// identification for every path. A new name, replacement or uncertain directory
+// sends the whole batch through the normal group check.
+fn edited_files(
+    root: &Path,
+    old: &[Item],
+    paths: &HashSet<PathBuf>,
+    tag: &str,
+) -> Option<Inventory> {
+    if paths.is_empty() || paths.len() > 256 {
+        return None;
+    }
+    let mut pending = HashSet::with_capacity(paths.len());
+    for path in paths {
+        let rel = path.strip_prefix(root).ok()?;
+        let parent = path.parent()?;
+        if rel.components().count() != 4 || name(parent) != "outputs" || !eligible(path) {
+            return None;
+        }
+        pending.insert(path.to_str()?);
+    }
+    let mut edits = Vec::with_capacity(paths.len());
+    let mut checked = HashSet::new();
+    for (i, item) in old.iter().enumerate() {
+        if !pending.remove(item.path.as_str()) {
+            continue;
+        }
+        if item.folder || item.kind == "web" || item.identity.is_none() {
+            return None;
+        }
+        let path = Path::new(&item.path);
+        for parent in path.ancestors().skip(1).take(3) {
+            if checked.insert(parent) && (!directory(parent) || fs::read_dir(parent).is_err()) {
+                return None;
+            }
+        }
+        let meta = fs::symlink_metadata(path).ok()?;
+        if !plain(&meta) || !meta.is_file() || dunce::canonicalize(path).ok()? != path {
+            return None;
+        }
+        let info = file_info(path, tag)?;
+        if info.folder || item.identity != info.identity || item.local != info.local {
+            return None;
+        }
+        edits.push((i, info));
+        if pending.is_empty() {
+            break;
+        }
+    }
+    if !pending.is_empty() {
+        return None;
+    }
+    let mut items = old.to_vec();
+    for (i, info) in edits {
+        items[i].bytes = info.bytes;
+        items[i].modified = info.modified;
+    }
+    sort_items(&mut items);
+    Some(Inventory {
+        items,
+        ..Inventory::default()
+    })
+}
+
 /// Rescan an affected task together: its cover, HTML title and media albums
 /// depend on its siblings. An ordinary folder only needs its changed entries.
 /// A structural rename, unfamiliar path or large burst requests a full pass.
@@ -388,10 +469,13 @@ pub fn update(
     root: &Path,
     default: bool,
     scope: &str,
-    codex: &Path,
     old: &[Item],
     paths: &HashSet<PathBuf>,
 ) -> Result<Option<Inventory>, String> {
+    let tag = &native::profile_tag(text(root)?);
+    if let Some(edited) = edited_files(root, old, paths, tag) {
+        return Ok(Some(edited));
+    }
     let mut projects = HashSet::new();
     let mut direct = HashSet::new();
     for path in paths {
@@ -433,9 +517,7 @@ pub fn update(
     if projects.len() > 64 || direct.len() > 256 {
         return Ok(None);
     }
-    let tag = &native::profile_tag(text(root)?);
     let mut inventory = Inventory::default();
-    let mut retained_links = HashMap::new();
     let mut known = HashSet::new();
     for f in old {
         let path = Path::new(&f.path);
@@ -444,19 +526,7 @@ pub fn update(
         }
         if !projects.is_empty() {
             if let Some(project) = path.ancestors().take(4).find(|p| projects.contains(*p)) {
-                if known.insert(project.to_path_buf()) && !f.thread.is_empty() {
-                    retained_links.insert(
-                        project.to_path_buf(),
-                        (
-                            f.thread.clone(),
-                            if f.named_thread {
-                                f.title.clone()
-                            } else {
-                                String::new()
-                            },
-                        ),
-                    );
-                }
+                known.insert(project.to_path_buf());
                 continue;
             }
         }
@@ -474,14 +544,10 @@ pub fn update(
         let paths = inventory.list(&out);
         inventory.collect(&dir, name(date), paths, tag, &mut groups);
     }
-    if groups.iter().any(|g| !known.contains(&g.dir)) {
-        if default {
-            retained_links = sessions(codex, &groups);
-        } else if scope != "outputs" {
-            // The first task in an ordinary date-named folder changes whether
-            // the folder itself belongs in the top-level view.
-            return Ok(None);
-        }
+    // The first task in an ordinary date-named folder changes whether
+    // the folder itself belongs in the top-level view.
+    if !default && scope != "outputs" && groups.iter().any(|g| !known.contains(&g.dir)) {
+        return Ok(None);
     }
     if !direct.is_empty() {
         // Fall back to full enumeration on unexpected casing or indirection.
@@ -501,17 +567,17 @@ pub fn update(
         }
         inventory.collect(root, "", actual, tag, &mut groups);
     }
-    assemble(groups, retained_links, default, tag, &mut inventory)?;
+    assemble(groups, default, tag, &mut inventory)?;
     Ok(Some(inventory))
 }
 
 fn assemble(
     groups: Vec<Group>,
-    sessions: HashMap<PathBuf, (String, String)>,
     default: bool,
     tag: &str,
     inventory: &mut Inventory,
 ) -> Result<(), String> {
+    inventory.regrouped = true;
     for group in groups {
         let mut files = group.files;
         let mut pages = HashMap::new();
@@ -522,12 +588,8 @@ fn assemble(
                 }
             }
         }
-        let (thread, title) = sessions.get(&group.dir).cloned().unwrap_or_default();
         let project = name(&group.dir).to_owned();
-        let named_thread = !title.is_empty();
-        let title = if named_thread {
-            title
-        } else if group.day.is_empty() {
+        let title = if group.day.is_empty() {
             project.clone()
         } else if pages.len() == 1 {
             pages.values().next().unwrap().clone()
@@ -554,6 +616,10 @@ fn assemble(
             }
             files.extend(extra);
         }
+        let origin = Arc::new(Origin {
+            dir: group.dir,
+            fallback: title.clone(),
+        });
         for (path, meta) in files {
             let ext = if meta.folder {
                 String::new()
@@ -578,7 +644,7 @@ fn assemble(
                 title: title.clone(),
                 project: project.clone(),
                 page: pages.remove(&path).unwrap_or_default(),
-                thread: thread.clone(),
+                thread: String::new(),
                 day,
                 modified: meta.modified,
                 bytes: meta.bytes,
@@ -586,88 +652,18 @@ fn assemble(
                 ext,
                 folder: meta.folder,
                 local: meta.local,
-                named_thread,
+                origin: origin.clone(),
             });
         }
     }
-    inventory.items.sort_by(|a, b| {
+    sort_items(&mut inventory.items);
+    Ok(())
+}
+
+fn sort_items(items: &mut [Item]) {
+    items.sort_by(|a, b| {
         b.modified
             .total_cmp(&a.modified)
             .then_with(|| a.path.cmp(&b.path))
     });
-    Ok(())
-}
-
-fn session_path(p: &Path, id: &str) -> Option<PathBuf> {
-    if !fs::symlink_metadata(p).is_ok_and(|m| plain(&m) && m.is_file()) {
-        return None;
-    }
-    let reader = BufReader::new(fs::File::open(p).ok()?.take(131_072));
-    let first = reader.split(b'\n').next()?.ok()?;
-    let data: Value = serde_json::from_slice(&first).ok()?;
-    let body = &data["payload"];
-    if data["type"] != "session_meta" || body["id"] != id || body["source"].as_str()? == "subagent"
-    {
-        return None;
-    }
-    let cwd = Path::new(body["cwd"].as_str()?);
-    cwd.is_absolute().then(|| dunce::simplified(cwd).to_owned())
-}
-fn sessions(codex: &Path, groups: &[Group]) -> HashMap<PathBuf, (String, String)> {
-    let mut titles = HashMap::new();
-    let index = codex.join("session_index.jsonl");
-    if fs::symlink_metadata(&index).is_ok_and(|m| plain(&m) && m.is_file() && m.len() <= 16_777_216)
-    {
-        if let Ok(bytes) = prefix(&index, 16_777_216) {
-            for row in bytes.split(|&c| c == b'\n') {
-                let Ok(v) = serde_json::from_slice::<Value>(row) else {
-                    continue;
-                };
-                if let (Some(id), Some(t)) = (v["id"].as_str(), v["thread_name"].as_str()) {
-                    if !t.trim().is_empty() {
-                        titles.insert(id.to_owned(), t.trim().to_owned());
-                    }
-                }
-            }
-        }
-    }
-    let mut dirs = groups
-        .iter()
-        .map(|g| codex.join("sessions").join(g.day.replace('-', "/")))
-        .collect::<HashSet<_>>();
-    dirs.insert(codex.join("archived_sessions"));
-    let mut by_dir: HashMap<PathBuf, HashSet<String>> = HashMap::new();
-    for d in dirs {
-        if !directory(&d) || dunce::canonicalize(&d).ok().as_ref() != Some(&d) {
-            continue;
-        }
-        for p in entries(&d).unwrap_or_default() {
-            if !name(&p).starts_with("rollout-") || extension(&p) != "jsonl" {
-                continue;
-            }
-            let Some(stem) = p.file_stem().and_then(|s| s.to_str()) else {
-                continue;
-            };
-            let Some(id) = stem.get(stem.len().saturating_sub(36)..) else {
-                continue;
-            };
-            if uuid::Uuid::parse_str(id).is_err() {
-                continue;
-            }
-            if let Some(dir) = session_path(&p, id) {
-                by_dir.entry(dir).or_default().insert(id.to_owned());
-            }
-        }
-    }
-    by_dir
-        .into_iter()
-        .filter_map(|(dir, ids)| {
-            if ids.len() != 1 {
-                return None;
-            }
-            let id = ids.into_iter().next()?;
-            let title = titles.remove(&id).unwrap_or_default();
-            Some((dir, (id, title)))
-        })
-        .collect()
 }

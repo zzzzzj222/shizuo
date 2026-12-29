@@ -108,6 +108,11 @@ async fn local(
         #[cfg(feature = "smoke")]
         "smoke" => {
             eprintln!("SMOKE {}", req.data);
+            if req.data == "Contrast mode" {
+                return Ok(json!(
+                    std::env::var("SHIZUO_TEST_CONTRAST").unwrap_or_default()
+                ));
+            }
             #[cfg(target_os = "macos")]
             if req.data == "Select All" {
                 native::test_menu();
@@ -115,9 +120,12 @@ async fn local(
             if req.data.starts_with("FAIL") {
                 life.allow_exit.store(true, Ordering::SeqCst);
                 window.app_handle().exit(1);
-            } else if matches!(req.data.as_str(), "PASS create" | "PASS erase") {
+            } else if matches!(
+                req.data.as_str(),
+                "PASS create" | "PASS review" | "PASS erase"
+            ) {
                 window.close().map_err(|_| "无法关闭窗口")?;
-            } else if req.data == "PASS reopen" {
+            } else if req.data == "PASS reopen" || req.data.starts_with("PASS contrast ") {
                 window.app_handle().exit(0);
             }
             // Never change a developer's system clipboard on Windows.

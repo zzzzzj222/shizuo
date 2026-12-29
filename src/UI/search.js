@@ -9,7 +9,8 @@ const textBudget=8*1024*1024 // UTF-16 code units per source, per launch
 let searchRun=0, terms=[]
 
 function matches(a,words){
-  return supplement.hits.has(a.id)||words.every(t=>a.searchText.includes(t)||
+  const hit=supplement.hits.get(a.id)
+  return words.every(t=>a.searchText.includes(t)||hit?.matched.includes(t)||
     (!conflicts.has(a.id)&&prefs.note[a.id]&&trim(prefs.note[a.id]).includes(t))||foundText.get(a.id)?.search.includes(t))
 }
 function highlighted(text,words,clip=false){
@@ -255,13 +256,41 @@ function nextFile(work){
   const next=work.remaining.next().value
   if(next)return take(next)
 }
+function sameContent(a,b){
+  return !!a&&!!b&&a.identity===b.identity&&a.modified===b.modified&&a.bytes===b.bytes&&a.ext===b.ext&&a.kind===b.kind
+}
+function sourceOf(a){
+  if(prefs.documents&&searchSources.documents.eligible(a))return 'documents'
+  if(prefs.ocr&&searchSources.ocr.eligible(a))return 'ocr'
+}
+// Preserve a query across an inventory refresh, never across source changes or opt-out.
+function refreshSupplement(previous){
+  const valid=id=>sameContent(get(id),previous.get(id))&&sourceOf(get(id))
+  const affected=a=>sourceOf(a)&&!valid(a.id)
+  if(!all.some(affected)&&!Array.from(previous.values()).some(affected))return false
+  moreToken++
+  releaseReaders()
+  for(const id of supplement.processed){
+    if(!valid(id)){
+      supplement.processed.delete(id)
+      supplement.hits.delete(id)
+    }
+  }
+  supplement.failed=supplement.failed?.filter(a=>valid(a.id))
+  supplement.working=false
+  supplement.checked=supplement.partial=supplement.skipped=0
+  supplement.result='文件有变化，保留 '+supplement.hits.size+' 项补搜结果'
+  return true
+}
 async function indexContent(previous=lookup){
+  if(previous!==lookup&&supplement.query&&supplement.query===trim(el.q.value)){
+    if(!refreshSupplement(previous))return
+  }else clearSupplement()
   const token=++searchRun
   const current=()=>token===searchRun
-  clearSupplement()
   for(const [id,entry] of foundText){
     const a=get(id), prior=previous.get(id)
-    if(!prefs[entry.kind]||!a||!prior||prior.modified!==a.modified||prior.bytes!==a.bytes||prior.identity!==a.identity)foundText.delete(id)
+    if(!prefs[entry.kind]||!sameContent(a,prior))foundText.delete(id)
   }
   const jobs=[]
   let dirty=false, lastDraw=performance.now()
@@ -284,6 +313,7 @@ async function indexContent(previous=lookup){
         stage.done++
         countRead(stage,status)
         foundText.set(a.id,{kind,text,search:trim(text),status})
+        supplement.hits.delete(a.id)
         if(a.id===detailID)updateReading()
         if(terms.length&&text&&matches(a,terms))dirty=true
       }
@@ -323,7 +353,6 @@ async function searchRemaining(retry=false){
   if(!terms.length||supplement.working||readMode!=='active')return
   if(!retry)clearSupplement()
   const token=moreToken, words=[...terms]
-  const sourceOf=a=>Object.keys(searchSources).find(k=>prefs[k]&&searchSources[k].eligible(a))
   const work=readQueue((retry?supplement.failed:viewFiles()).filter(a=>!foundText.has(a.id)&&sourceOf(a)))
   supplement.processed??=new Set()
   Object.assign(supplement,{query:trim(el.q.value),working:true,total:work.pending.size,done:0})
@@ -353,7 +382,7 @@ async function searchRemaining(retry=false){
     if(needed.length&&needed.every(t=>lower.includes(t))){
       const index=lower.indexOf(needed[0])
       const excerpt=text.slice(Math.max(0,index-18),index+needed[0].length+46)
-      supplement.hits.set(a.id,{kind,text:excerpt})
+      supplement.hits.set(a.id,{kind,text:excerpt,matched:words.filter(t=>lower.includes(t))})
     }
   }
   if(!current())return

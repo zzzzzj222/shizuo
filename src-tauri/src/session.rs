@@ -50,6 +50,7 @@ struct Book {
     snapshot: Option<Arc<Snapshot>>,
     generation: u64,
     monitor: Option<Monitor>,
+    links: catalog::Links,
 }
 pub struct Session {
     book: Mutex<Book>,
@@ -65,6 +66,7 @@ impl Session {
                 snapshot: None,
                 generation: 0,
                 monitor: None,
+                links: catalog::Links::default(),
             }),
             copies: AtomicU64::new(0),
             wake: OnceLock::new(),
@@ -84,6 +86,7 @@ impl Session {
             book.generation += 1;
             book.snapshot = None;
             book.monitor = None;
+            book.links = catalog::Links::default();
             self.copies.fetch_add(1, Ordering::SeqCst);
         }
         Ok(reply)
@@ -92,7 +95,7 @@ impl Session {
         let _ = self.wake.set(Arc::new(wake));
     }
     fn scan(&self, req: &Request) -> Result<Value> {
-        let (root, default, codex, epoch, previous, mut monitor) = {
+        let (root, default, codex, epoch, previous, mut monitor, mut links) = {
             let mut b = self.lock()?;
             b.generation += 1;
             (
@@ -102,6 +105,7 @@ impl Session {
                 b.generation,
                 b.snapshot.clone(),
                 b.monitor.take(),
+                std::mem::take(&mut b.links),
             )
         };
         // On a failed scan the monitor drops. Reconnecting always starts with
@@ -115,34 +119,57 @@ impl Session {
             .as_ref()
             .filter(|s| s.revision == req.revision && s.scope == req.scope);
         let mut partial = None;
+        let mut relink = false;
         if let (Some(paths), Some(old)) = (
             batch,
             base.filter(|s| req.delta && !req.full && s.unreadable.is_empty()),
         ) {
-            if paths.is_empty() {
+            relink = default && links.refresh(&codex);
+            if paths.is_empty() && !relink {
                 let mut b = self.lock()?;
                 if b.generation != epoch {
                     return Err(SWITCHED.into());
                 }
                 b.monitor = monitor;
+                b.links = links;
                 return Ok(json!({"unchanged":true}));
             }
-            partial = catalog::update(&root, default, &req.scope, &codex, &old.items, &paths)?;
+            partial = if paths.is_empty() {
+                Some(catalog::Inventory {
+                    items: old.items.clone(),
+                    ..Default::default()
+                })
+            } else {
+                catalog::update(&root, default, &req.scope, &old.items, &paths)?
+            };
         }
-        let catalog::Inventory { items, unreadable } = if let Some(result) = partial {
+        let full = partial.is_none();
+        let catalog::Inventory {
+            mut items,
+            unreadable,
+            regrouped,
+        } = if let Some(result) = partial {
             result
         } else {
-            let result = catalog::inventory(&root, default, &req.scope, &codex)?;
+            let result = catalog::inventory(&root, default, &req.scope)?;
             if let Some(m) = &mut monitor {
                 m.verified();
             }
             result
         };
+        if default && full {
+            links.rebuild(&codex, &mut items);
+        } else if default && regrouped {
+            links.regroup(&codex, &mut items);
+        } else if relink {
+            links.apply(&mut items);
+        }
         let mut b = self.lock()?;
         if b.generation != epoch {
             return Err(SWITCHED.into());
         }
         b.monitor = monitor;
+        b.links = links;
         if base.is_some_and(|s| s.items == items && s.unreadable == unreadable) {
             return Ok(json!({"unchanged":true}));
         }
@@ -281,6 +308,18 @@ impl Session {
                     "thumb" => Value::String(media::thumbnail(file, req.large).unwrap_or_default()),
                     "thread" => {
                         let id = uuid::Uuid::parse_str(&file.thread).map_err(|_| "找不到原对话")?;
+                        let codex = self.lock()?.profiles.codex.clone();
+                        if !catalog::Links::current(&codex, &snapshot.items, file) {
+                            return Err("原对话关联已变化，请重新核对".into());
+                        }
+                        let book = self.lock()?;
+                        if !book
+                            .snapshot
+                            .as_ref()
+                            .is_some_and(|s| Arc::ptr_eq(s, &snapshot))
+                        {
+                            return Err(SWITCHED.into());
+                        }
                         if !native::open(&format!("codex://threads/{id}"), false, false) {
                             return Err("无法打开 Codex，请在 Codex 中搜索作品标题".into());
                         }

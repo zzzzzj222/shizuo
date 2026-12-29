@@ -66,19 +66,55 @@ function captureOrder(ids){
   if(!prefs.draft.trim()||!before.length)return null
   return before.every((id,i)=>id===ids[i])?null:before.slice()
 }
-function orderNote(){
-  if(!prefs.previousOrder||!prefs.tray.length)return ''
+function orderReview(){
   const old=prefs.previousOrder
-  const now=new Map(prefs.tray.map((id,i)=>[id,i+1]))
+  if(!old||!prefs.tray.length)return null
+  const now=new Map()
+  prefs.tray.forEach((id,i)=>now.set(id,i+1))
   const diff=[]
-  for(const [i,id] of old.entries()){
-    if(now.get(id)===i+1)continue
-    diff.push((i+1)+' → '+(now.get(id)||'已移除')+'　'+referenceName(id))
+  let removed=0
+  for(let i=0;i<old.length;i++){
+    const position=now.get(old[i])
+    if(position===i+1)continue
+    if(!position)removed++
+    diff.push(i)
   }
-  return `<div class="review">
+  const count=diff.length
+  function row(n){
+    const i=diff[n], id=old[i]
+    const label=(i+1)+' → '+(now.get(id)||'已移除')+'　'+referenceName(id)
+    return `<div role="listitem" aria-posinset="${n+1}" aria-setsize="${count}" title="${esc(label)}">${esc(label)}</div>`
+  }
+  const large=count>ItemWindow.limit
+  const shift=removed===1&&old.length===now.size+1&&!now.has(old[diff[0]])&&
+    diff.every((i,n)=>!n||now.get(old[i])===i)
+  const summary=shift?`移除第 ${diff[0]+1} 份，后面 ${count-1} 份编号前移一位。`:
+    [removed&&`移除 ${removed} 份`,count>removed&&`${count-removed} 份编号有变化`].filter(Boolean).join('，')+'。'
+  const list=`<div class="orderDiff" tabindex="0" role="region" aria-label="编号变化明细">
+    <div role="list" class="orderRows">${large?'':diff.map((_,n)=>row(n)).join('')}</div></div>`
+  const html=`<div class="review">
     <strong>请核对修改要求中的编号</strong>
-    <div class="orderDiff">${diff.map(row=>`<div>${esc(row)}</div>`).join('')}</div>
+    ${large?`<div>${summary}</div><details><summary>查看全部 ${count} 条变化</summary>${list}</details>`:list}
     ${btn('acceptOrder','check','确认新顺序','secondary small',prefs.tray.some(id=>!available(id))?'disabled':'')}</div>`
+  return {html,count,row}
+}
+function populateReview(review,position){
+  const details=$('.review details')
+  if(!details)return
+  const view=details.querySelector('.orderDiff')
+  function mount(){
+    if(!details.open||!details.isConnected||orderWindow)return
+    orderWindow=new ItemWindow(view,view.firstElementChild)
+    orderWindow.reset(review.count,review.row,position||0)
+  }
+  details.addEventListener('toggle',mount)
+  view.addEventListener('keydown',e=>{
+    if(e.key!=='Home'&&e.key!=='End')return
+    e.preventDefault()
+    mount()
+    orderWindow.reveal(e.key==='Home'?0:review.count-1)
+  })
+  if(position!==null){details.open=true;mount()}
 }
 function blockedPrompt(){
   return !prefs.tray.length||!!prefs.previousOrder||prefs.tray.some(id=>!available(id))
@@ -87,11 +123,11 @@ function carryOver(){
   if(!previousTray)return
   // A reference from another root is just a slot. It can only be reconnected
   // to a file indexed in this library, never opened using an old absolute path.
-  const ids=previousTray.ids.map((id,i)=>{
-    if(!prefs.versions[id]&&!get(id))prefs.versions[id]={name:previousTray.names[i]}
-    return id
-  })
-  changeTray(ids,'已带入上个资料库的要求与引用',previousTray.draft)
+  for(const [id,name] of previousTray.names){
+    if(!prefs.versions[id]&&!get(id))prefs.versions[id]={name}
+  }
+  // Relinking fills the slots. Only an explicit confirmation resolves a pending reorder.
+  changeTray(previousTray.ids.slice(),'已带入上个资料库的要求与引用',previousTray.draft,'',previousTray.order?.slice()||null)
 }
 
 async function copyChecked(action,id){

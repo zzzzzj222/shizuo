@@ -448,16 +448,9 @@ fn incremental_groups_stay_identical_to_full_scans() {
     let scan = || catalog::scan(&f.root, true, "both", &f.codex).unwrap();
     let mut old = scan();
     let mut compare = |paths: Vec<PathBuf>| {
-        let next = catalog::update(
-            &f.root,
-            true,
-            "both",
-            &f.codex,
-            &old,
-            &paths.into_iter().collect(),
-        )
-        .unwrap()
-        .expect("incremental pass");
+        let next = catalog::update(&f.root, true, "both", &old, &paths.into_iter().collect())
+            .unwrap()
+            .expect("incremental pass");
         assert!(next.unreadable.is_empty());
         assert_eq!(next.items, scan());
         old = next.items;
@@ -478,7 +471,6 @@ fn incremental_groups_stay_identical_to_full_scans() {
         &f.root,
         true,
         "both",
-        &f.codex,
         &old,
         &[f.root.join(day).join("春")].into()
     )
@@ -488,7 +480,6 @@ fn incremental_groups_stay_identical_to_full_scans() {
         &f.root,
         true,
         "both",
-        &f.codex,
         &old,
         &[f.home.join("outside")].into()
     )
@@ -497,7 +488,7 @@ fn incremental_groups_stay_identical_to_full_scans() {
     let scan = || catalog::scan(&f.root, false, "both", &f.codex).unwrap();
     let old = scan();
     let new = f.file("新的作品.md", "top");
-    let next = catalog::update(&f.root, false, "both", &f.codex, &old, &[new].into())
+    let next = catalog::update(&f.root, false, "both", &old, &[new].into())
         .unwrap()
         .unwrap();
     assert_eq!(next.items, scan());
@@ -684,8 +675,7 @@ fn first_task_reclassifies_a_date_folder_and_scope_change_never_returns_a_delta(
     let previous = catalog::scan(&f.root, false, "both", &f.codex).unwrap();
     assert_eq!(previous.len(), 1);
     let item = f.file("2026-12-03/第一稿/outputs/月亮.jpg", "b");
-    let next =
-        catalog::update(&f.root, false, "both", &f.codex, &previous, &[item].into()).unwrap();
+    let next = catalog::update(&f.root, false, "both", &previous, &[item].into()).unwrap();
     assert!(next.is_none());
     let next = catalog::scan(&f.root, false, "both", &f.codex).unwrap();
     assert_eq!(next.len(), 1);
@@ -700,4 +690,207 @@ fn first_task_reclassifies_a_date_folder_and_scope_change_never_returns_a_delta(
         run(json!({"op":"scan","scope":"outputs","delta":true,"revision":first["revision"]}));
     assert!(fresh.get("items").is_some());
     assert!(fresh.get("base").is_none());
+}
+
+fn session_header(f: &Fixture, id: &str, source: &str) -> PathBuf {
+    let folder = f.codex.join("sessions/2026/11/01");
+    fs::create_dir_all(&folder).unwrap();
+    let path = folder.join(format!("rollout-{id}.jsonl"));
+    let data = json!({"type":"session_meta","payload":{
+        "id":id, "source":source, "cwd":f.root.join("2026-11-01/demo")
+    }});
+    fs::write(&path, format!("{data}\nignored body\n")).unwrap();
+    path
+}
+
+fn delta(s: &Session, revision: &Value) -> Value {
+    s.run(
+        serde_json::from_value(
+            json!({"op":"scan","scope":"both","delta":true,"revision":revision}),
+        )
+        .unwrap(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn live_metadata_detects_first_header_ambiguity_archive_and_removal() {
+    let f = Fixture::new();
+    f.file("2026-11-01/demo/outputs/site.html", "<title>海平面</title>");
+    let s = Session::new(f.profile());
+    let first = delta(&s, &json!(""));
+    let initial: Vec<Value> = serde_json::from_str(first["items"].as_str().unwrap()).unwrap();
+    assert_eq!(initial[0]["thread"], "");
+    let mut rev = first["revision"].clone();
+    let mut check = |expected: &str, changed: bool| {
+        catalog::take_info_calls();
+        let reply = delta(&s, &rev);
+        assert_eq!(
+            catalog::take_info_calls(),
+            0,
+            "metadata must not rescan output files"
+        );
+        if changed {
+            assert_eq!(reply["updated"][0]["thread"], expected, "{reply}");
+            assert_eq!(reply["updated"][0]["title"], "海平面");
+            rev = reply["revision"].clone();
+        } else {
+            assert_eq!(reply["unchanged"], true);
+        }
+        assert_eq!(
+            catalog::scan(&f.root, true, "both", &f.codex).unwrap()[0].thread,
+            expected
+        );
+    };
+    let a = uuid::Uuid::new_v4().to_string();
+    let b = uuid::Uuid::new_v4().to_string();
+    let one = session_header(&f, &a, "desktop");
+    check(&a, true);
+    session_header(&f, &uuid::Uuid::new_v4().to_string(), "subagent");
+    check(&a, false);
+    let two = session_header(&f, &b, "cli");
+    check("", true);
+    let archive = f.codex.join("archived_sessions");
+    fs::create_dir(&archive).unwrap();
+    let saved = archive.join(one.file_name().unwrap());
+    fs::rename(&one, &saved).unwrap();
+    check("", false);
+    fs::remove_file(two).unwrap();
+    check(&a, true);
+    fs::remove_file(saved).unwrap();
+    check("", true);
+    // The directory entry can arrive before the first line is written.
+    fs::write(&one, "").unwrap();
+    check("", false);
+    session_header(&f, &a, "desktop");
+    check(&a, true);
+}
+
+#[test]
+fn live_metadata_titles_are_independent_of_file_reads() {
+    use std::io::Write;
+    let f = Fixture::new();
+    f.file("2026-11-01/demo/outputs/site.html", "<title>海平面</title>");
+    f.file("2026-11-01/demo/outputs/图集/one.jpg", "a");
+    f.file("2026-11-02/别处/outputs/no.md", "b");
+    let id = uuid::Uuid::new_v4().to_string();
+    session_header(&f, &id, "desktop");
+    let index = f.codex.join("session_index.jsonl");
+    let row = |title: &str| json!({"id":id,"thread_name":title}).to_string();
+    fs::write(&index, row("画册")).unwrap();
+    let s = Session::new(f.profile());
+    let mut rev = delta(&s, &json!(""))["revision"].clone();
+    let mut check = |name: Option<&str>| {
+        catalog::take_info_calls();
+        let reply = delta(&s, &rev);
+        assert_eq!(catalog::take_info_calls(), 0);
+        if let Some(name) = name {
+            let items = reply["updated"].as_array().unwrap();
+            assert_eq!(items.len(), 3);
+            assert!(items
+                .iter()
+                .all(|v| v["title"] == name && v["thread"] == id));
+            rev = reply["revision"].clone();
+        } else {
+            assert_eq!(reply["unchanged"], true);
+        }
+    };
+    let append = |text: &str| {
+        fs::OpenOptions::new()
+            .append(true)
+            .open(&index)
+            .unwrap()
+            .write_all(text.as_bytes())
+            .unwrap()
+    };
+    append(&format!(
+        "\n{}\n",
+        json!({"id":uuid::Uuid::new_v4().to_string(),"thread_name":"无关"})
+    ));
+    check(None);
+    let title = row("新题");
+    let end = title.len() - 1;
+    append(&title[..end]);
+    check(None);
+    append(&title[end..]);
+    check(Some("新题"));
+    let new = f.codex.join("new.jsonl");
+    fs::write(
+        &new,
+        format!("{}\n{}\n", row("重写"), row("本次重写的标题")),
+    )
+    .unwrap();
+    fs::remove_file(&index).unwrap();
+    fs::rename(&new, &index).unwrap();
+    check(Some("本次重写的标题"));
+    fs::remove_file(&index).unwrap();
+    check(Some("海平面"));
+}
+
+#[test]
+fn live_metadata_plain_edit_reads_only_touched_files() {
+    let f = Fixture::new();
+    let files: Vec<_> = (0..120)
+        .map(|i| f.file(&format!("2026-11-01/demo/outputs/{i}.md"), "旧"))
+        .collect();
+    let scan = || catalog::scan(&f.root, true, "both", &f.codex).unwrap();
+    let old = scan();
+    let paths = [files[0].clone(), files[119].clone()];
+    for path in &paths {
+        fs::write(path, "已编辑").unwrap();
+    }
+    catalog::take_info_calls();
+    let next = catalog::update(&f.root, true, "both", &old, &paths.clone().into())
+        .unwrap()
+        .unwrap();
+    assert_eq!(catalog::take_info_calls(), paths.len());
+    assert_eq!(next.items, scan());
+    // A replaced file needs the conservative project path, even with the same name.
+    let other = f.file("replacement.md", "替换");
+    fs::remove_file(&files[0]).unwrap();
+    fs::rename(&other, &files[0]).unwrap();
+    catalog::take_info_calls();
+    let latest = catalog::update(
+        &f.root,
+        true,
+        "both",
+        &next.items,
+        &[files[0].clone()].into(),
+    )
+    .unwrap()
+    .unwrap();
+    assert!(catalog::take_info_calls() >= files.len());
+    assert_eq!(latest.items, scan());
+}
+
+#[test]
+fn live_metadata_wakes_the_view_and_rejects_an_outdated_conversation() {
+    use std::{
+        sync::mpsc,
+        time::{Duration, Instant},
+    };
+    let f = Fixture::new();
+    f.file("2026-11-01/demo/outputs/story.txt", "海岸");
+    let first = uuid::Uuid::new_v4().to_string();
+    session_header(&f, &first, "desktop");
+    let s = Session::new(f.profile());
+    let (tx, rx) = mpsc::channel();
+    s.on_change(move || {
+        let _ = tx.send(());
+    });
+    let start = delta(&s, &json!(""));
+    let items = catalog::scan(&f.root, true, "both", &f.codex).unwrap();
+    assert!(catalog::Links::current(&f.codex, &items, &items[0]));
+    session_header(&f, &uuid::Uuid::new_v4().to_string(), "cli");
+    assert!(!catalog::Links::current(&f.codex, &items, &items[0]));
+    let deadline = Instant::now() + Duration::from_secs(8);
+    loop {
+        rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .expect("session notification");
+        let reply = delta(&s, &start["revision"]);
+        if reply["unchanged"] != true {
+            assert_eq!(reply["updated"][0]["thread"], "");
+            break;
+        }
+    }
 }

@@ -9,7 +9,7 @@ const suite=async()=>{
     const examples=files.map(f=>({...f,path:f.path.replace('/Users/fixture/Documents/Codex',location).replaceAll('/','\\')}))
     const doc={...examples[13],name:'样稿 2026.md',path:examples[13].path.replace(examples[13].name,'样稿 2026.md'),ext:'md'}
     examples[13]=doc
-    const {page:p,state,seen,errors}=await fakePage(browser,{location,platform:'windows',version:'2.2.0',files:examples,text:{[doc.id]:'真实的本地文字'}})
+    const {page:p,state,seen,errors}=await fakePage(browser,{location,platform:'windows',version:'2.3.0',files:examples,text:{[doc.id]:'真实的本地文字'}})
     const loc=s=>p.locator(s),key=k=>p.keyboard.press(k)
     const shot=async label=>{
       if(process.env.SHIZUO_SHOTS)await p.screenshot({path:path.join(process.env.SHIZUO_SHOTS,label+'.png')})
@@ -41,7 +41,7 @@ const suite=async()=>{
     assert(text.includes(doc.path)&&text.includes('保持原件不变')&&!text.includes('Mac'))
     await key('Escape');await key('Escape')
     await key('Control+,')
-    assert(await loc('#panel').innerText().then(t=>t.includes('2.2.0')))
+    assert(await loc('#panel').innerText().then(t=>t.includes('2.3.0')))
     await key('Escape')
     await key('Control+/')
     assert(!(await loc('#panel').innerText()).includes('⌘'))

@@ -3,6 +3,7 @@
 // Grid rows, filmstrip frames and tray rows have a uniform size in each layout.
 // Keep the real scroll range, but only mount the visible slice and nearby rows.
 class ItemWindow {
+  static limit=96
   constructor(view, node, horizontal=false){
     this.view=view
     this.node=node
@@ -29,7 +30,7 @@ class ItemWindow {
     this.node.querySelectorAll('[data-preview]').forEach(stopPreview)
     this.count=count
     this.draw=draw
-    this.virtual=count>96
+    this.virtual=count>ItemWindow.limit
     this.node.style.removeProperty('--before')
     this.node.style.removeProperty('--after')
     this.from=0

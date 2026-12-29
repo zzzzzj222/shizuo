@@ -1,6 +1,6 @@
 [package]
 name = "shizuo"
-version = "2.2.0"
+version = "2.3.0"
 description = "拾作 · 本地作品库"
 authors = ["Shizuo Contributors"]
 license = "MIT"

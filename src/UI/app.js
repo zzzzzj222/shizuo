@@ -13,7 +13,7 @@ let all=[], groups=new Map(), lookup=new Map(), displays=[], current='all', sour
 let detailID='', detailSet=[], panelKind='', loading=false, error='', timer, selected='', queuedSearch, epoch=0, scanSignature=''
 const gridWindow=new ItemWindow(el.scroll,el.grid)
 const collator=new Intl.Collator('zh-CN',{numeric:true})
-let filmWindow, trayWindow, starIDs=new Set(), trayIDs=new Set()
+let filmWindow, trayWindow, orderWindow, starIDs=new Set(), trayIDs=new Set()
 function indexPrefs(){
   starIDs=new Set(prefs.stars)
   trayIDs=new Set(prefs.tray)
@@ -52,7 +52,11 @@ function exitDialog(dialog){
 function discardWindow(dialog){
   if(dialog.contains($('#saveState')))el.tools.after($('#saveState'))
   if(dialog===el.detail){filmWindow?.dispose();filmWindow=null}
-  if(dialog===el.panel){trayWindow?.dispose();trayWindow=null}
+  if(dialog===el.panel){
+    trayWindow?.dispose()
+    orderWindow?.dispose()
+    trayWindow=orderWindow=null
+  }
   dialog.querySelectorAll('[data-preview]').forEach(stopPreview)
 }
 function replaceBody(dialog,html){
@@ -78,6 +82,21 @@ function score(a){
 function coverOf(list){
   const chosen=prefs.covers[list[0].root]
   return list.find(a=>a.id===chosen)||list.reduce((a,b)=>score(a)>=score(b)?a:b)
+}
+// Keep the first different characters in view, even with long shared project names.
+function distinctLabels(labels){
+  const first=Array.from(labels[0])
+  let common=first.length
+  for(let i=1;i<labels.length&&common>12;i++){
+    const next=Array.from(labels[i])
+    let j=0
+    while(j<common&&next[j]===first[j])j++
+    common=j
+  }
+  if(common<=12)return labels
+  const length=first.slice(0,common).join('').length
+  const offset=labels.every(s=>s.length>length+1)?length:first.slice(0,common-3).join('').length
+  return labels.map(label=>'…'+label.slice(offset))
 }
 function setFiles(files){
   all=files
@@ -113,9 +132,11 @@ function setFiles(files){
     const suffixes=duplicates.map(a=>pathParts(a.path).split('/').slice(0,-1).filter(s=>s&&s!=='outputs'))
     let depth=1
     while(new Set(suffixes.map(p=>p.slice(-depth).join('/'))).size<duplicates.length&&suffixes.some(p=>p.length>depth))depth++
+    const labels=duplicates.map((a,i)=>titles.get(firstTitle(a))===1?firstTitle(a):suffixes[i].slice(-depth).join('/'))
+    const visible=distinctLabels(labels)
     duplicates.forEach((a,i)=>{
-      a.distinction=titles.get(firstTitle(a))===1?firstTitle(a):suffixes[i].slice(-depth).join('/')
-      a.searchText+=' '+trim(a.distinction)
+      a.distinction=visible[i]
+      a.searchText+=' '+trim(labels[i])
     })
   }
 }
@@ -356,7 +377,11 @@ function refreshDetail(previous=lookup){
     detailSet=[head,...group.map(b=>b.id).filter(id=>id!==head)]
     detailNew=detailSet.filter(id=>id!==detailID&&(!previous.has(id)||detailNew.includes(id)))
   }
-  drawDetail()
+  const node=$('.viewer .excerpt')
+  const prior=previous.get(a.id)
+  const reading=node&&prior&&!conflicts.has(a.id)&&a.identity===prior.identity?
+    {node,offset:node.scrollTop,focused:document.activeElement===node,unchanged:sameContent(a,prior)}:null
+  drawDetail(reading)
   if(y)$('#detail .info').scrollTop=y
   if(!conflicts.has(detailID))restore()
 }
@@ -365,7 +390,7 @@ function latestDetailPair(){
   const b=detailNew.map(available).find(b=>b&&b.id!==detailID&&comparable([a,b]))
   return b?[a,b]:null
 }
-function drawDetail(){
+function drawDetail(reading=null){
   const a=get(detailID)
   if(!a)return
   const prior=el.detail.open&&el.detail.contains(document.activeElement)?document.activeElement.dataset.act:''
@@ -421,12 +446,21 @@ function drawDetail(){
       </section>
     </div>`)
   updateReading()
-  if(plainText){
+  if(reading?.unchanged){
+    // Rebuild the filmstrip without rereading or moving the reader to a search match.
+    const placeholder=$('.viewer .media')
+    stopPreview(placeholder)
+    placeholder.replaceWith(reading.node)
+  }else if(plainText){
     const node=$('.viewer .media')
     api('excerpt',{id:a.id}).then(data=>{
       if(!node.isConnected||!data?.text)return
       node.outerHTML=`<div class="excerpt ${a.kind==='code'?'code':''}" tabindex="0"><pre>${highlighted(data.text,prefs.documents&&searchSources.documents.eligible(a)?terms:[])}</pre>${data.cut?(onWindows?'<p>只显示开头部分。可在资源管理器中查看原件。</p>':'<p>只显示开头部分。可用快速查看阅读原文件。</p>'):''}</div>`
-      focusMatch($('.viewer .excerpt'))
+      const view=$('.viewer .excerpt')
+      if(reading){
+        view.scrollTop=reading.offset
+        if(reading.focused&&document.activeElement===fallback)view.focus({preventScroll:true})
+      }else focusMatch(view)
     }).catch(()=>{})
   }
   const rail=$('#film')
@@ -438,10 +472,12 @@ function drawDetail(){
     },oldRail||0)
     filmWindow.reveal(index,true)
   }
+  if(reading?.unchanged)reading.node.scrollTop=reading.offset
+  let fallback
   if(!el.panel.open&&!el.repair.open){
     const action=prior&&prior!=='pick'&&el.detail.querySelector(`[data-act="${prior}"]:enabled`)
-    const next=action||$('#film .frame.on')||$('#detail [data-act=close]')
-    next?.focus({preventScroll:true})
+    fallback=reading?.unchanged&&reading.focused?reading.node:action||$('#film .frame.on')||$('#detail [data-act=close]')
+    fallback?.focus({preventScroll:true})
   }
 }
 function promptFor(files){
@@ -460,6 +496,8 @@ function promptFor(files){
 function showPanel(kind){
   const keep=kind==='tray'&&panelKind==='tray'&&el.panel.open
   const position=keep?$('.picks')?.scrollTop:0, expanded=keep&&$('#promptDetails')?.open
+  const review=kind==='tray'?orderReview():null
+  const reviewScroll=keep&&$('.review details')?.open?$('.orderDiff').scrollTop:null
   const scroll=keep?$('#panel .panelBody')?.scrollTop:0
   panelKind=kind
   const close=mini('close','x','关闭 (Esc)')
@@ -468,7 +506,7 @@ function showPanel(kind){
     picks=tray()
     heading='续作台'
     accessory=btn('plans','bookmark','已存方案'+(prefs.plans.length?' '+prefs.plans.length:''),'plain link small')
-    body=trayBody(picks)
+    body=trayBody(picks,review)
   }else if(kind==='plans'){
     heading='已存方案'
     accessory=btn('tray','left','返回续作台','plain link small')+(desktop?btn('importPlan','importFile','导入方案','secondary small'):'')
@@ -506,6 +544,7 @@ function showPanel(kind){
   replaceBody(el.panel,`<div class="dialogTop"><h2>${heading}</h2>${accessory}${close}</div><div class="panelBody">${body}</div>${kind==='tray'?trayFooter(picks):''}`)
   if(kind==='tray'){
     populateTray(position)
+    if(review)populateReview(review,reviewScroll)
     if(expanded&&$('#promptDetails')){$('#promptDetails').open=true;updatePrompt()}
     if(scroll)$('#panel .panelBody').scrollTop=scroll
   }
@@ -523,10 +562,12 @@ async function compare(from='tray',customPair=null){
   if(from==='chosen'&&(!choosing||el.panel.open||el.detail.open||pair.map(a=>a.id).join()!==chosenIDs().join()))return
   if(!urls.every(Boolean)){toast('其中一份文件没有静态预览，请换一组画面');return}
   const labels=pair.map((a,i)=>{
-    const number=from==='tray'?prefs.tray.indexOf(a.id)+1:i+1
+    const number=available(a.id)?prefs.tray.indexOf(a.id)+1:0
+    const badge=number?'参考 '+number:i?'右':'左'
     const suffix=trim(pair[0].name)===trim(pair[1].name)?a.distinction||shortPath(a):''
-    const label=[number,a.name,suffix||firstTitle(a)].join(' · ')
-    return {label:suffix?label:a.name,html:`<div id="compareName${i}" class="compareLabel" title="${esc(label)}"><b>${number}</b><span title="${esc(label)}">${esc(a.name)}</span>${suffix?' <small>'+esc(suffix)+'</small>':''}</div>`}
+    const description=[a.name,suffix||firstTitle(a)].join(' · ')
+    const label=number?badge+' · '+description:description
+    return {label:suffix?label:a.name,html:`<div id="compareName${i}" class="compareLabel" title="${esc(label)}"><b${number?'':' data-side'}>${badge}</b><span title="${esc(a.path)}">${esc(a.name)}</span>${suffix?' <small>'+esc(suffix)+'</small>':''}</div>`}
   })
   replaceBody(el.compare,`<div class="dialogTop"><h2>画面对比</h2>
     <div class="segments compareModes">${btn('wipeMode','compare','滑动','on','aria-pressed="true"')}${btn('sideMode','side','并排','','aria-pressed="false"')}</div>
@@ -557,6 +598,10 @@ function swapCompare(){
   right.className='over'
   const labels=$('.labels')
   labels.prepend(labels.lastElementChild)
+  for(const [i,label] of Array.from(labels.children).entries()){
+    const side=label.querySelector('[data-side]')
+    if(side)side.textContent=i?'右':'左'
+  }
 }
 function navigate(page){
   clearTimeout(queuedSearch)
@@ -678,7 +723,11 @@ async function act(action,target,event={}){
     case 'cover':prefs.covers[a.root]=id;save();drawDetail();drawGrid();toast('已设为作品封面');break
     case 'settings':case 'help':case 'tray':case 'plans':showPanel(action);break
     case 'folder': case 'reset':await switchLibrary(action==='reset');break
-    case 'thread':case 'finder':case 'quick':await api(action,{id});break
+    case 'thread':
+      try{await api(action,{id})}
+      catch(e){await refreshLibrary();throw e}
+      break
+    case 'finder':case 'quick':await api(action,{id});break
     case 'open':if(await api('open',{id})==='revealed')toast(onWindows?'已在资源管理器中定位，请确认打开方式':'已在访达中定位，请确认打开方式');break
     case 'path':case 'file':case 'files':case 'copyChosen':case 'prompt':await copyChecked(action,id);break
     case 'moveUp':case 'moveDown':reorderTray(id,action==='moveUp'?-1:1);break
@@ -744,6 +793,8 @@ document.addEventListener('input',e=>{
     if(keepDraft)keepDraft.hidden=!t.value
     if(!t.value.trim()&&prefs.previousOrder){
       prefs.previousOrder=null
+      orderWindow?.dispose()
+      orderWindow=null
       $('#panel .review')?.remove()
       syncTrayFooter()
     }
@@ -778,6 +829,10 @@ document.addEventListener('change',e=>{
     drawGrid()
   }
 })
+// A disclosure near the bottom of a short dialog can grow outside its scroll area.
+el.repair.addEventListener('toggle',e=>{
+  if(e.target.matches('.sourceChoice details[open]'))e.target.parentElement.scrollIntoView({block:'nearest'})
+},true)
 el.detail.addEventListener('wheel',e=>{
   if(e.target.closest('#film')&&Math.abs(e.deltaY)>Math.abs(e.deltaX)){
     $('#film').scrollLeft+=e.deltaY;e.preventDefault()

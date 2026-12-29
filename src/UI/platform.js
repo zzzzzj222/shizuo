@@ -3,7 +3,7 @@
 // The desktop shell and the older Mac build share one UI and one request
 // vocabulary. No caller supplies paths to the native file commands.
 const desktop=window.__TAURI__?.core
-let onWindows=false, appVersion=desktop?'2.2.0':'1.2'
+let onWindows=false, appVersion=desktop?'2.3.0':'1.2'
 function configureDesktop(data){
   onWindows=data.platform==='windows'
   appVersion=data.version||appVersion

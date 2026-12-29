@@ -15,6 +15,45 @@
     check((await api('excerpt',{id:doc.id})).text.includes('海鸥'),'Text excerpt')
     check((await api('read',{id:doc.id})).text.includes('海鸥'),'Text indexing')
     check((await api('thumb',{id:visualFile.id})).startsWith('data:image/png'),'Static SVG preview')
+    const contrast=onWindows?await signal('Contrast mode'):''
+    if(contrast||prefs.draft==='保留旧版草稿'&&!prefs.previousOrder){
+      if(contrast){
+        check(testClipboard,'Contrast test requires hosted Windows')
+        const probe=document.createElement('span')
+        probe.style.backgroundColor='Canvas'
+        document.body.append(probe)
+        const color=getComputedStyle(probe).backgroundColor
+        probe.remove()
+        const level=Number(color.match(/\d+/)?.[0])
+        await signal('WebView2 '+contrast+' Canvas '+color+' forced '+matchMedia('(forced-colors: active)').matches)
+        check(matchMedia('(forced-colors: active)').matches,'WebView2 forced colors missing')
+        check(contrast==='black'?level<64:level>191,'Unexpected contrast background '+color)
+      }
+      const layout=prefs.layout
+      startSelection()
+      pickFile(doc.id)
+      for(const mode of ['grid','list']){
+        await act(mode,$('[data-act='+mode+']'))
+        const hits=$$('.hit')
+        check(hits.length===3&&chosen.size===1&&$('.selectionCount').textContent.includes('已选 1 项'),'Selected count')
+        for(const hit of hits){
+          hit.focus()
+          const tick=hit.querySelector('.tick svg')
+          const selected=hit.dataset.id===doc.id
+          check((hit.getAttribute('aria-pressed')==='true')===selected,'Pressed state')
+          check((getComputedStyle(tick).visibility==='visible')===selected,'Misleading checkmark '+mode)
+        }
+        if(testClipboard){
+          await copyChecked('copyChosen')
+          check($('#toast').textContent.includes('已复制 1 项'),'Selected files clipboard '+mode)
+        }
+      }
+      finishSelection()
+      await act(layout,$('[data-act='+layout+']'))
+      await flushWrites()
+      await signal('Selection, focus and count verified in grid and list')
+      if(contrast){await signal('PASS contrast '+contrast);return}
+    }
     if(onWindows){
       await peekFile(doc.id)
       check(el.peek.open&&el.peek.textContent.includes('海鸥'),'Preview')
@@ -29,7 +68,7 @@
       stopLocalOcr()
     }
     const old='保留旧版草稿'
-    if(prefs.draft===old){
+    if(prefs.draft===old&&!prefs.previousOrder){
       check(prefs.note[doc.id]==='来自 1.2'&&prefs.tray[0]===doc.id,'1.2 state')
       check(starred(doc),'1.2 favorite')
       check(!conflicts.size&&!prefs.changes[doc.id],'Unexpected replacement or version change')
@@ -67,13 +106,18 @@
       showPanel('tray')
       reorderTray(doc.id,1)
       check(!!prefs.previousOrder,'Reorder should need review')
+      await signal('PASS create')
+    }else if(prefs.draft===old){
+      showPanel('tray')
+      check(prefs.previousOrder.join()===[doc.id,visualFile.id].join()&&prefs.tray.join()===[visualFile.id,doc.id].join(),'Reopen lost pending order')
+      check($('.orderDiff').textContent.includes('1 → 2')&&$('.footButtons [data-act=prompt]').disabled&&$('.footButtons [data-act=namePlan]').disabled,'Pending copy/save guard')
       $('#promptDetails').open=true
       const field=$('#draft')
       field.value=''
       field.dispatchEvent(new Event('input',{bubbles:true}))
       check(!prefs.previousOrder&&!$('.footButtons [data-act=prompt]').disabled&&!$('.footButtons [data-act=namePlan]').disabled,'Draft controls')
       check($('#prompt').textContent.startsWith('请接着'),'Old prompt still visible')
-      await signal('PASS create')
+      await signal('PASS review')
     }else if(prefs.draft===''){
       check(!prefs.previousOrder&&prefs.tray[0]===visualFile.id&&prefs.tray[1]===doc.id,'Reopen cleared draft and reordered tray')
       showPanel('tray')

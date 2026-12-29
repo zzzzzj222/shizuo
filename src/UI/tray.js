@@ -3,7 +3,7 @@
 // Plans and undo entries contain references only. Missing files keep their slots.
 let trayUndo=null, deletedPlan=null
 
-function trayBody(picks){
+function trayBody(picks,review){
   const ids=prefs.tray
   const missing=ids.filter(id=>!get(id)).length
   const summary=changeSummary(ids)
@@ -22,7 +22,7 @@ function trayBody(picks){
     ${btn('clearTray',null,'新建空白续作','plain small')}</div>
     ${ids.length?'<div class="picks"><div class="pickRows" role="list" aria-label="按指令中的引用顺序排列"></div></div>':
       btn('close','plus','去选作品','secondary small')}
-    ${orderNote()}
+    ${review?.html||''}
     <label for="draft">这次想怎么改？</label>
     <textarea id="draft" maxlength="3000" rows="4" placeholder="比如，保留第一版的构图，换成第二版的配色。">${esc(prefs.draft)}</textarea>
     ${ids.length?'<details id="promptDetails"><summary>查看完整指令</summary><pre id="prompt"></pre></details>':''}
@@ -95,15 +95,20 @@ function restoreVersions(stash){
   }
   reconcileReferences(lookup)
 }
-function changeTray(ids,message,draft,title=''){
-  trayUndo={ids:prefs.tray.slice(),message,draft:prefs.draft,title:prefs.planTitle,order:prefs.previousOrder,stash:stashVersions(prefs.tray)}
-  replaceTray(ids,draft??prefs.draft,title,draft===undefined?captureOrder(ids):null)
+function changeTray(ids,message,draft,title='',order=draft===undefined?captureOrder(ids):null){
+  const prior=prefs.previousOrder
+  const stash=stashVersions(prior?[...new Set([...prefs.tray,...prior])]:prefs.tray)
+  trayUndo={ids:prefs.tray.slice(),message,draft:prefs.draft,title:prefs.planTitle,order:prior,stash}
+  replaceTray(ids,draft??prefs.draft,title,order)
 }
 function replaceTray(ids,draft,title,order,stash){
   Object.assign(prefs,{tray:ids,draft,planTitle:title,previousOrder:order})
   if(stash)restoreVersions(stash)
   indexPrefs()
-  save()
+  // Let the visible rows paint before serializing a large tray. Copy, switch and quit
+  // always flush pending edits, including an immediate undo.
+  if(ids.length>ItemWindow.limit||order?.length>ItemWindow.limit)scheduleWrite(32)
+  else save()
   drawDock()
   drawRecovery()
   if(!choosing)for(const hit of el.grid.querySelectorAll('.hit'))updateTile(hit.dataset.id)
@@ -176,7 +181,12 @@ function loadPlan(i){
 function removePlan(i){
   if(i===undefined){
     if(!deletedPlan)return
-    prefs.plans.splice(deletedPlan.i,0,deletedPlan.plan)
+    const {plan}=deletedPlan
+    const name=suggestedTitle(plan.title)
+    if(name!==plan.title&&prefs.planTitle===plan.title&&prefs.draft===plan.draft&&
+       prefs.tray.length===plan.ids.length&&plan.ids.every((id,i)=>id===prefs.tray[i]))prefs.planTitle=name
+    plan.title=name
+    prefs.plans.splice(deletedPlan.i,0,plan)
     restoreVersions(deletedPlan.stash)
     deletedPlan=null
   }else deletedPlan={i,stash:stashVersions(prefs.plans[i].ids),plan:prefs.plans.splice(i,1)[0]}

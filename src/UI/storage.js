@@ -100,12 +100,15 @@ function persist(){
   return flushWrites()
 }
 function save(){persist().catch(report)}
-function writeText(id,text,name){
+function scheduleWrite(delay){
   edited++
+  clearTimeout(writeTimer)
+  writeTimer=setTimeout(()=>flushWrites().catch(report),delay)
+}
+function writeText(id,text,name){
+  scheduleWrite(260)
   pendingTexts.set(id,{name,text})
   if(saveFailure&&!$('#saveState [data-act=rescueText]'))showSaveState()
-  clearTimeout(writeTimer)
-  writeTimer=setTimeout(()=>flushWrites().catch(report),260)
 }
 window.finishWriting=async()=>{
   try{if(transferTask)await transferTask;await flushWrites();return true}catch{return false}
@@ -128,7 +131,8 @@ async function switchLibrary(reset){
     if(next.path===source){closeTop();await refreshLibrary();return}
     sessionUndo.set(profileID,{trayUndo,deletedPlan})
     previousTray=prefs.tray.length||prefs.draft?{
-      ids:[...prefs.tray],draft:prefs.draft,names:prefs.tray.map(referenceName),
+      ids:[...prefs.tray],draft:prefs.draft,order:prefs.previousOrder?.slice()||null,
+      names:new Map([...prefs.tray,...(prefs.previousOrder||[])].map(id=>[id,referenceName(id)])),
       name:pathParts(source).split('/').filter(Boolean).pop()||'上个资料库'
     }:null
     while(el.detail.open||el.panel.open||el.repair.open)closeTop()

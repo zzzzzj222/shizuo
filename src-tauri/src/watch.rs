@@ -19,10 +19,11 @@ struct Batch {
     paths: HashSet<PathBuf>,
     rescan: bool,
     broken: bool,
+    metadata: bool,
 }
 impl Batch {
     fn dirty(&self) -> bool {
-        self.rescan || self.broken || !self.paths.is_empty()
+        self.rescan || self.broken || self.metadata || !self.paths.is_empty()
     }
     fn record(&mut self, result: notify::Result<Event>, root: &Path, default: bool) {
         let Ok(event) = result else {
@@ -57,23 +58,79 @@ impl Batch {
     }
 }
 
-fn index_stamp(index: Option<&Path>) -> Option<(SystemTime, u64)> {
-    let file = fs::symlink_metadata(index?).ok()?;
-    Some((file.modified().ok()?, file.len()))
+// These are just wakeups. Dropped metadata events cannot invalidate the output
+// watcher. The next foreground check also verifies header and title stamps.
+fn watch_links(codex: &Path, inbox: Arc<Mutex<Batch>>, wake: Wake) -> Option<RecommendedWatcher> {
+    let mut watcher = RecommendedWatcher::new(
+        move |event: notify::Result<Event>| {
+            let Ok(event) = event else {
+                return;
+            };
+            if matches!(event.kind, EventKind::Access(_)) {
+                return;
+            }
+            // Avoid waking the whole window for every appended chat message.
+            let relevant = event.paths.iter().any(|p| {
+                let Some(name) = p.file_name().and_then(|s| s.to_str()) else {
+                    return false;
+                };
+                name == "session_index.jsonl"
+                    || (name.starts_with("rollout-")
+                        && name.ends_with(".jsonl")
+                        && !matches!(
+                            event.kind,
+                            EventKind::Modify(notify::event::ModifyKind::Data(_))
+                        ))
+            });
+            if !relevant {
+                return;
+            }
+            let Ok(mut pending) = inbox.lock() else {
+                return;
+            };
+            let notify = !pending.dirty();
+            pending.metadata = true;
+            drop(pending);
+            if notify {
+                wake();
+            }
+        },
+        Config::default().with_follow_symlinks(false),
+    )
+    .ok()?;
+    let mut active = false;
+    for (name, mode) in [
+        ("sessions", RecursiveMode::Recursive),
+        ("archived_sessions", RecursiveMode::Recursive),
+        ("session_index.jsonl", RecursiveMode::NonRecursive),
+    ] {
+        let path = codex.join(name);
+        if dunce::canonicalize(&path).as_ref().ok() == Some(&path)
+            && watcher.watch(&path, mode).is_ok()
+        {
+            active = true;
+        }
+    }
+    active.then_some(watcher)
 }
 
 pub struct Monitor {
     _watcher: RecommendedWatcher,
+    _links: Option<RecommendedWatcher>,
     batch: Arc<Mutex<Batch>>,
     verified: Option<Instant>,
-    index: Option<PathBuf>,
-    stamp: Option<(SystemTime, u64)>,
     created: Option<SystemTime>,
 }
 impl Monitor {
     pub fn new(root: &Path, default: bool, codex: &Path, wake: Option<Wake>) -> Option<Self> {
         let batch = Arc::new(Mutex::new(Batch::default()));
         let inbox = batch.clone();
+        let links = if default {
+            wake.clone()
+                .and_then(|w| watch_links(codex, batch.clone(), w))
+        } else {
+            None
+        };
         let base = root.to_owned();
         let mut watcher = RecommendedWatcher::new(
             move |event| {
@@ -95,14 +152,11 @@ impl Monitor {
         )
         .ok()?;
         watcher.watch(root, RecursiveMode::Recursive).ok()?;
-        let index = default.then(|| codex.join("session_index.jsonl"));
-        let stamp = index_stamp(index.as_deref());
         Some(Self {
             _watcher: watcher,
+            _links: links,
             batch,
             verified: None,
-            index,
-            stamp,
             created: Self::created(root),
         })
     }
@@ -123,10 +177,7 @@ impl Monitor {
             }
             std::mem::take(&mut *pending)
         };
-        let stamp = index_stamp(self.index.as_deref());
-        let changed = self.stamp != stamp;
-        self.stamp = stamp;
-        if batch.rescan || changed || self.verified?.elapsed() >= VERIFY_INTERVAL {
+        if batch.rescan || self.verified?.elapsed() >= VERIFY_INTERVAL {
             return None;
         }
         Some(batch.paths)
@@ -177,7 +228,7 @@ mod recovery {
         assert!(monitor.take().is_none());
         monitor.verified();
         std::fs::write(root.join("session_index.jsonl"), "title").unwrap();
-        assert!(monitor.take().is_none());
+        assert!(monitor.take().unwrap().is_empty());
         monitor.batch.lock().unwrap().broken = true;
         assert!(!monitor.healthy(&root));
         assert!(monitor.take().is_none());
