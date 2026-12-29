@@ -1,0 +1,129 @@
+#if QA
+import AppKit
+import WebKit
+
+// Exercise the packaged app and the real bridge twice without accessing the
+// user's library, preference domain, system clipboard or external applications.
+@MainActor func runQA(window:NSWindow,view:WKWebView,clipboard:NSPasteboard) {
+    guard let pass = ProcessInfo.processInfo.environment["SHIZUO_TEST_PASS"],
+          FileManager.default.homeDirectoryForCurrentUser.lastPathComponent == "shizuo-app-test-home",
+          Bundle.main.bundleIdentifier?.hasPrefix("local.shizuo.tests.") == true,
+          clipboard.name != .general
+    else { print("Use bash Tests/app.sh with an isolated test home."); exit(2) }
+    window.setContentSize(NSSize(width:1260,height:838))
+    window.setFrameOrigin(NSPoint(x:-8000,y:-8000))
+    window.orderBack(nil)
+    Task { @MainActor in
+        @MainActor func check(_ script: String) async throws {
+            let result: Any? = try await withCheckedThrowingContinuation { continuation in
+                view.callAsyncJavaScript(script,arguments:[:],in:nil,in:.page) {
+                    continuation.resume(with:$0)
+                }
+            }
+            if (result as? Bool) != true { print("FAIL",pass,result ?? "no result"); exit(1) }
+        }
+        do {
+            var loaded = false
+            for _ in 0..<150 {
+                try await Task.sleep(nanoseconds:100_000_000)
+                if let ready = try? await view.evaluateJavaScript("document.querySelector('.hit')!==null") as? Bool, ready {
+                    loaded = true
+                    break
+                }
+            }
+            guard loaded else { print("FAIL",pass,"no library"); exit(1) }
+            try await check("""
+                if(all.length!==3 || groups.size!==1 || standard) return 'unexpected library'
+                const tile=document.querySelector('.hit'), previous=scanSignature
+                await refreshLibrary(true)
+                const result=await api('scan',{revision:previous})
+                return result.unchanged===true && tile===document.querySelector('.hit')
+                """)
+            if pass=="create" {
+                try await check("""
+                    const note=all.find(a=>a.name==='手记.md')
+                    if(!note?.identity || prefs.documents || prefs.plans.length) return 'fixture settings'
+                    prefs.documents=true
+                    await indexContent()
+                    el.q.value='栈桥'
+                    drawGrid(true)
+                    if(displays.length!==1 || !document.querySelector('.meta mark') || document.querySelector('#unsafe')) return 'text search'
+                    inspect(note.id)
+                    const field=document.getElementById('note')
+                    field.value='保留第一段'
+                    field.dispatchEvent(new Event('input',{bubbles:true}))
+                    await act('star')
+                    await act('mark')
+                    closeTop()
+                    showPanel('tray')
+                    document.getElementById('draft').value='换个结尾'
+                    document.getElementById('draft').dispatchEvent(new Event('input',{bubbles:true}))
+                    namePlan(true)
+                    document.getElementById('planName').value='六月手记'
+                    await savePlan()
+                    return prefs.plans.length===1 && !JSON.stringify(prefs).includes('栈桥')
+                    """)
+                guard UserDefaults.standard.synchronize() else { print("FAIL preferences"); exit(1) }
+            } else {
+                try await check("""
+                    const f=all.find(a=>a.name==='笔记.md')
+                    if(!f || !starred(f) || !marked(f) || prefs.note[f.id]!=='保留第一段') return 'lost notes after rename'
+                    if(prefs.plans[0]?.ids[0]!==f.id || prefs.draft!=='换个结尾')return 'lost plan'
+                    const prompt=promptFor(tray())
+                    if(!prompt.includes('笔记.md') || prompt.includes('手记.md')) return 'stale prompt'
+                    await act('prompt')
+                    prefs.documents=false
+                    await indexContent()
+                    if(foundText.size!==0) return 'text retained'
+                    el.q.value=''
+                    drawGrid(true)
+                    startSelection()
+                    for(const a of all.filter(visual))pickFile(a.id)
+                    await compare('chosen')
+                    if(!el.compare.open)return 'missing native previews'
+                    setCompareMode(true)
+                    swapCompare()
+                    return document.querySelectorAll('.side img').length===2
+                    """)
+                guard let text = clipboard.string(forType:.string),
+                      text.contains("笔记.md"), text.contains("保留第一段"), text.contains("换个结尾")
+                else { print("FAIL",pass,"copied prompt"); exit(1) }
+                try await check("closeTop();finishSelection();return !choosing")
+                guard let edit = NSApp.mainMenu?.item(withTitle:"编辑")?.submenu,
+                      let select = edit.items.first(where: { $0.keyEquivalent=="a" }),
+                      let action = select.action, NSApp.sendAction(action,to:select.target,from:select)
+                else { print("FAIL menu dispatch"); exit(1) }
+                try await check("""
+                    if(chosen.size!==3)return 'select all menu did not reach the library'
+                    finishSelection()
+                    el.q.focus()
+                    if(window.editSelection('a'))return 'intercepted text editing'
+                    el.q.blur()
+                    const ids=['配色.svg','版式.svg'].map(name=>all.find(a=>a.name===name).id)
+                    await api('files',{ids})
+                    return true
+                    """)
+                let paths = clipboard.pasteboardItems?.compactMap { $0.string(forType:.fileURL).flatMap(URL.init(string:)) }
+                guard let paths, paths.map(\.lastPathComponent) == ["配色.svg","版式.svg"],
+                      try paths.allSatisfy({ !(try Data(contentsOf:$0)).isEmpty })
+                else { print("FAIL",pass,"file order or unreadable file"); exit(1) }
+                let changes = clipboard.changeCount
+                let home=FileManager.default.homeDirectoryForCurrentUser
+                let file=home.appendingPathComponent("LibraryFixture/2026-06-28/island/outputs/配色.svg")
+                try FileManager.default.moveItem(at:file,to:home.appendingPathComponent("other.svg"))
+                try await check("""
+                    for(const op of ['files','text']){
+                      try{await api(op,{ids:all.map(a=>a.id),text:'stale prompt'});return 'accepted missing file'}catch{}
+                    }
+                    return true
+                    """)
+                guard clipboard.changeCount == changes else { print("FAIL clipboard changed"); exit(1) }
+                print("PASS isolated clipboard, ordered references and missing file protection")
+            }
+            clipboard.releaseGlobally()
+            print("PASS native WebKit",pass)
+            NSApp.terminate(nil)
+        } catch { print("FAIL",pass,error); exit(1) }
+    }
+}
+#endif

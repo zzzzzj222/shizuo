@@ -1,8 +1,9 @@
 import Foundation
 import CryptoKit
 
-struct Artifact: Codable {
+struct Artifact: Codable, Equatable {
     let id: String
+    let identity: String?
     let path: String
     let name: String
     let project: String
@@ -17,11 +18,23 @@ struct Artifact: Codable {
     let folder: Bool
 }
 
+// Compare the actual records. JSONEncoder may reorder keys even for equal values.
+struct LibrarySnapshot {
+    let root: URL
+    let items: [Artifact]
+    let revision = UUID().uuidString
+
+    func matches(root: URL, items: [Artifact], revision: String?) -> Bool {
+        revision == self.revision && root == self.root && items == self.items
+    }
+}
+
 struct Library {
     private static let fm = FileManager.default
     private static let keys: Set<URLResourceKey> = [
         .isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey, .isAliasFileKey,
-        .isPackageKey, .isHiddenKey, .contentModificationDateKey, .fileSizeKey
+        .isPackageKey, .isHiddenKey, .contentModificationDateKey, .fileSizeKey,
+        .volumeUUIDStringKey, .volumeIsLocalKey, .fileIdentifierKey, .creationDateKey, .linkCountKey
     ]
     private static let dayPattern = #"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"#
     private static let sensitive = try! NSRegularExpression(
@@ -76,9 +89,8 @@ struct Library {
                 let modified = info.contentModificationDate ?? Date(timeIntervalSince1970: 0)
                 let folder = info.isDirectory == true
                 let ext = folder ? "" : item.pathExtension.lowercased()
-                let hash = SHA256.hash(data: Data(item.path.utf8))
                 result.append(Artifact(
-                    id: hash.map { String(format: "%02x", $0) }.joined(),
+                    id: digest(item.path), identity: identity(info,root:root.path),
                     path: item.path, name: item.lastPathComponent,
                     project: group.directory.lastPathComponent, title: title, page: pages[item.path] ?? "",
                     day: group.day.isEmpty ? date.string(from: modified) : group.day,
@@ -89,6 +101,27 @@ struct Library {
             }
         }
         return result.sorted { $0.modified == $1.modified ? $0.path < $1.path : $0.modified > $1.modified }
+    }
+
+    private static let hex = Array("0123456789abcdef".utf8)
+    private static func digest(_ value: String) -> String {
+        let hash = SHA256.hash(data: Data(value.utf8))
+        var digits: [UInt8] = []
+        digits.reserveCapacity(64)
+        for byte in hash {
+            digits.append(hex[Int(byte >> 4)])
+            digits.append(hex[Int(byte & 15)])
+        }
+        return String(decoding:digits,as:UTF8.self)
+    }
+
+    // A secondary local identifier for a missing path. Do not match hard links,
+    // different libraries, or files that merely have the same contents or name.
+    private static func identity(_ meta: URLResourceValues, root: String) -> String? {
+        guard meta.isRegularFile == true, meta.volumeIsLocal == true, meta.linkCount == 1,
+              let volume = meta.volumeUUIDString, let file = meta.fileIdentifier, file != 0,
+              let created = meta.creationDate else { return nil }
+        return digest("\(root)\0\(volume)\0\(file)\0\(created.timeIntervalSinceReferenceDate.bitPattern)")
     }
 
     private static func entries(_ directory: URL) throws -> [URL] {

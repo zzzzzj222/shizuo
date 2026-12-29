@@ -7,6 +7,12 @@
 <title>拾作</title>
 <link rel="stylesheet" href="main.css">
 <script src="icons.js" defer></script>
+<script src="previews.js" defer></script>
+<script src="window.js" defer></script>
+<script src="references.js" defer></script>
+<script src="search.js" defer></script>
+<script src="selection.js" defer></script>
+<script src="tray.js" defer></script>
 <script src="app.js" defer></script>
 </head>
 <body>
@@ -22,13 +28,14 @@
   <header>
     <div class="title"><h1 id="title">全部作品</h1><span id="tally"></span></div>
     <div class="search">
-      <span data-icon="search"></span><input id="q" type="text" autocomplete="off" spellcheck="false" placeholder="搜索作品、文件或备注" aria-label="搜索作品、文件或备注"><button class="readBtn" data-act="letters" aria-label="设置图片和 PDF 文字搜索" title="设置图片和 PDF 文字搜索"><span data-icon="letters"></span></button><kbd>⌘ F</kbd>
+      <span data-icon="search"></span><input id="q" type="text" autocomplete="off" spellcheck="false" placeholder="搜索作品、文件或备注" aria-label="搜索作品、文件或备注"><button class="readBtn" data-act="letters" aria-label="设置正文和画面文字搜索" title="设置正文和画面文字搜索"><span data-icon="letters"></span></button><kbd>⌘ F</kbd>
       <button data-act="clear" title="清空搜索" aria-label="清空搜索" hidden><span data-icon="x"></span></button>
     </div>
     <button data-act="refresh" class="iconBtn" title="刷新资料库 (⌘R)" aria-label="刷新资料库"><span data-icon="refresh"></span></button>
   </header>
   <div id="tools"></div>
   <div id="scroll" tabindex="-1"><div id="grid" role="list" aria-label="作品"></div></div>
+  <section id="batch" aria-label="批量操作" hidden></section>
 </main>
 </div>
 <dialog id="detail" aria-label="作品详情"></dialog>

@@ -1,4 +1,9 @@
 const paths = {
+ bookmark:'M6 3h12q1 0 1 1v17l-7-5-7 5V4q0-1 1-1Z',
+ undo:'M9 5 3 11l6 6M4 11h10q7 0 7 8',
+ select:'M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2ZM7 12l3.5 3.5L17 9',
+ side:'M3 4h7v16H3z M14 4h7v16h-7z',
+ swap:'M4 8h16l-4-4M20 16H4l4 4',
  letters:'M8 3H4Q3 3 3 4V8M16 3h4q1 0 1 1v4M3 16v4q0 1 1 1h4M21 16v4q0 1-1 1h-4M8 8h8m-4 0v9m-2 0h4',
  gallery:'M3 4h7v7H3z M14 4h7v5h-7z M3 15h7v5H3z M14 13h7v7h-7z',
  heart:'M12 21 3.8 13C-1.2 7.7 6 0 11.2 5.3l.8.8.8-.8C18 0 25.2 7.7 20.2 13Z',

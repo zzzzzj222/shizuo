@@ -11,12 +11,28 @@ enum Lettering {
     ]
     private static let maxBytes = 96 * 1024 * 1024
     private static let maxCharacters = 32_768
+    private static let documents: Set<String> = ["txt", "md", "markdown", "csv"]
+
+    static func excerpt(_ url: URL) -> (text: String, cut: Bool) {
+        let limit = 65_536
+        let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
+        guard fd >= 0 else { return ("", false) }
+        let handle = FileHandle(fileDescriptor:fd, closeOnDealloc:true)
+        defer { try? handle.close() }
+        guard let data = try? handle.read(upToCount:limit+1), !data.contains(0) else { return ("", false) }
+        let cut = data.count > limit
+        // Avoid a stray replacement character if the prefix ends inside a UTF-8 character.
+        for drop in 0...(cut ? 3 : 0) {
+            if let text = String(data:data.prefix(limit-drop), encoding:.utf8) { return (text,cut) }
+        }
+        return ("", false)
+    }
 
     static func read(_ url: URL) -> String {
         autoreleasepool {
             let ext = url.pathExtension.lowercased()
             guard url.isFileURL, (url.host ?? "").isEmpty,
-                  ext == "pdf" || imageTypes.contains(ext),
+                  ext == "pdf" || imageTypes.contains(ext) || documents.contains(ext),
                   let info = try? url.resourceValues(forKeys: [
                     .isRegularFileKey, .isAliasFileKey, .isSymbolicLinkKey,
                     .ubiquitousItemDownloadingStatusKey, .volumeIsLocalKey, .fileSizeKey
@@ -24,8 +40,9 @@ enum Lettering {
                   info.isRegularFile == true, info.isSymbolicLink != true,
                   info.isAliasFile != true, info.volumeIsLocal == true,
                   info.ubiquitousItemDownloadingStatus != .notDownloaded,
-                  let size = info.fileSize, (1...maxBytes).contains(size),
-                  let bytes = try? Data(contentsOf: url, options: .mappedIfSafe),
+                  let size = info.fileSize, size > 0 else { return "" }
+            if documents.contains(ext) { return excerpt(url).text }
+            guard size <= maxBytes, let bytes = try? Data(contentsOf: url, options: .mappedIfSafe),
                   bytes.count == size else { return "" }
             return ext == "pdf" ? pages(bytes) : recognize(bytes)
         }

@@ -60,6 +60,11 @@ try link("Documents/Codex/2026-11-09/d","\(p1)")
 try file("\(p2)/outputs/sample.html","<title>second page</title>")
 try file("\(p3)/outputs/test.txt")
 let artifacts = try Library.scan(root:root)
+let snapshot = LibrarySnapshot(root: root, items: artifacts)
+let same = try Library.scan(root:root)
+precondition(snapshot.matches(root:root,items:same,revision:snapshot.revision))
+precondition(!snapshot.matches(root:root,items:same,revision:nil))
+precondition(!snapshot.matches(root:home,items:same,revision:snapshot.revision))
 let expected = Set(regular + ["Mixed","Album","photo.png","video.mov","test.html","sample.html","test.txt"])
 print("expected",expected.count, "actual",artifacts.count)
 if Set(artifacts.map(\.name)) != expected {
@@ -82,6 +87,8 @@ for a in artifacts {
 }
 try file(index, "{\"id\":\"\(id1)\",\"thread_name\":\"new title\"}")
 let updated = try Library.scan(root:root)
+precondition(!snapshot.matches(root:root,items:updated,revision:snapshot.revision))
+print("PASS: unchanged scans skip delivery, title changes, new roots and new views refresh")
 precondition(updated.filter{$0.project=="a"}.allSatisfy{$0.title=="new title"})
 try file("other/path/photo.JPG")
 try file("other/path/sub/render.png")
@@ -98,3 +105,36 @@ try header(p1,UUID().uuidString)
 let ambiguous = try Library.scan(root:root)
 precondition(ambiguous.filter{$0.project=="a"}.allSatisfy{$0.thread.isEmpty})
 print("PASS: ambiguous project associations suppressed")
+let name = "other/path/photo.JPG"
+let oldPhoto = direct.first { $0.name == "photo.JPG" }!
+let newPhoto = home.appendingPathComponent("other/path/retitled.JPG")
+try fm.moveItem(at:home.appendingPathComponent(name),to:newPhoto)
+let renamed = try Library.scan(root:home.appendingPathComponent("other/path")).first { $0.name == "retitled.JPG" }!
+precondition(oldPhoto.id != renamed.id)
+if oldPhoto.identity != nil {
+    precondition(renamed.identity == oldPhoto.identity)
+    let copy = home.appendingPathComponent("other/path/copy.JPG")
+    try fm.copyItem(at:newPhoto,to:copy)
+    let second = try Library.scan(root:home.appendingPathComponent("other/path")).first { $0.name == "copy.JPG" }!
+    precondition(renamed.identity != second.identity)
+    try fm.linkItem(at:newPhoto,to:home.appendingPathComponent("other/path/hard.JPG"))
+    let linked = try Library.scan(root:home.appendingPathComponent("other/path"))
+    precondition(linked.filter { ["hard.JPG","retitled.JPG"].contains($0.name) }.allSatisfy { $0.identity == nil })
+    print("PASS: rename identity, copies and hard links")
+} else { print("SKIP: temporary volume has no local file identity") }
+let text = "蓝调航线"
+let longText = String(repeating:"海",count:21_850)
+for ext in ["txt","md","markdown","csv","swift"] {
+    let name = "excerpt/example.\(ext)"
+    try file(name,text)
+    precondition(Lettering.read(home.appendingPathComponent(name)) == (ext == "swift" ? "" : text))
+}
+try file("excerpt/large.txt",longText)
+let excerpt = Lettering.excerpt(home.appendingPathComponent("excerpt/large.txt"))
+precondition(excerpt.cut && !excerpt.text.contains("�") && excerpt.text.utf8.count == 65_535)
+try file("excerpt/binary.md","A\0B")
+try link("excerpt/link.md","excerpt/example.md")
+for name in ["excerpt/binary.md","excerpt/link.md"] {
+    precondition(Lettering.read(home.appendingPathComponent(name)).isEmpty)
+}
+print("PASS: bounded UTF-8 document search, code exclusion, binary content, symlink")

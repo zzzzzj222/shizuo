@@ -4,7 +4,10 @@
   "description": "Offline UI regression tests with a simulated macOS bridge",
   "scripts": {
     "browsers": "playwright install webkit chromium --no-shell",
-    "test": "node qa.cjs webkit && node qa.cjs chromium && node extra.cjs && node focus.cjs"
+    "benchmark": "node benchmark.cjs",
+    "test": "npm run webkit && npm run chromium && node extra.cjs && node focus.cjs",
+    "webkit": "node qa.cjs webkit && node workflow.cjs webkit && node scale.cjs webkit && node search.cjs webkit",
+    "chromium": "node qa.cjs chromium && node workflow.cjs chromium && node scale.cjs chromium && node search.cjs chromium"
   },
   "devDependencies": {
     "playwright": "1.64.0"

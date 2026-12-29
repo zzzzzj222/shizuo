@@ -49,6 +49,13 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
         return q
     }()
     private var byID = [String:Artifact]()
+    private var snapshot: LibrarySnapshot?
+    private var copySequence = 0
+    #if QA
+    private let clipboard = NSPasteboard.withUniqueName()
+    #else
+    private var clipboard: NSPasteboard { .general }
+    #endif
     private let prefs = UserDefaults.standard
     private var root: URL {
         if let path = prefs.string(forKey: "sourcePath") { return URL(fileURLWithPath: path, isDirectory: true) }
@@ -85,7 +92,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
         window.delegate = self
         window.center()
         #if QA
-        runQA(window: window, view: view)
+        runQA(window: window, view: view, clipboard: clipboard)
         #else
         window.setFrameAutosaveName("ShizuoWindow")
         window.makeKeyAndOrderFront(nil)
@@ -130,7 +137,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
         app.addItem(withTitle:"退出拾作", action:#selector(NSApplication.terminate(_:)), keyEquivalent:"q")
         let edit = submenu("编辑")
         for (label, action, key) in [("撤销","undo:","z"),("重做","redo:","Z"),("剪切","cut:","x"),("复制","copy:","c"),("粘贴","paste:","v"),("全选","selectAll:","a")] {
-            edit.addItem(withTitle:label,action:Selector(action),keyEquivalent:key)
+            let item = edit.addItem(withTitle:label,action:Selector(action),keyEquivalent:key)
+            if key == "a" || key == "c" {
+                item.target = self
+                item.action = #selector(editSelection(_:))
+            }
         }
         let display = submenu("查看")
         for (label, key) in [("搜索","f"),("刷新资料库","r"),("打开续作台","j"),("键盘快捷键","/")] {
@@ -148,33 +159,75 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
     @objc private func shortcut(_ item: NSMenuItem) {
         view.evaluateJavaScript("window.command?.('\(item.keyEquivalent)')")
     }
+    @objc private func editSelection(_ item: NSMenuItem) {
+        let native = Selector(item.keyEquivalent == "a" ? "selectAll:" : "copy:")
+        guard window.attachedSheet == nil, NSApp.keyWindow == nil || NSApp.keyWindow === window else {
+            NSApp.sendAction(native,to:nil,from:item)
+            return
+        }
+        view.evaluateJavaScript("window.editSelection?.('\(item.keyEquivalent)')") { result,_ in
+            if result as? Bool != true { NSApp.sendAction(native,to:nil,from:item) }
+        }
+    }
 
-    private func scan(_ reply: @escaping Reply) {
+    private func scan(revision: String?, reply: @escaping Reply) {
         generation += 1
-        let epoch = generation, directory = root
+        let epoch = generation, directory = root, previous = snapshot
         lastCheck = Date()
         DispatchQueue.global(qos:.userInitiated).async {
             do {
                 let list = try Library.scan(root: directory)
+                if previous?.matches(root: directory, items: list, revision: revision) == true {
+                    DispatchQueue.main.async {
+                        guard self.generation == epoch else { reply(nil,"已切换资料库"); return }
+                        reply(["unchanged":true],nil)
+                    }
+                    return
+                }
+                let next = LibrarySnapshot(root: directory, items: list)
                 let data = try JSONEncoder().encode(list)
                 let json = String(decoding:data, as:UTF8.self)
+                let records = Dictionary(list.map { ($0.id,$0) }, uniquingKeysWith: { first,_ in first })
                 DispatchQueue.main.async {
                     guard self.generation == epoch else { reply(nil,"已切换资料库"); return }
-                    self.byID = Dictionary(list.map { ($0.id,$0) }, uniquingKeysWith: { first,_ in first })
-                    reply(["path":directory.path, "isDefault":directory.path == builtin.path, "items":json],nil)
+                    self.byID = records
+                    self.snapshot = next
+                    reply(["path":directory.path, "isDefault":directory.path == builtin.path,
+                           "items":json, "revision":next.revision],nil)
                 }
             } catch {
                 DispatchQueue.main.async { reply(nil,"无法读取文件夹。请在资料库设置中重新选择，或允许拾作访问“文稿”。") }
             }
         }
     }
-    private func url(for a:Artifact) -> URL? {
+    private nonisolated static func url(for a:Artifact) -> URL? {
         let url = URL(fileURLWithPath:a.path, isDirectory:a.folder)
         guard url.resolvingSymlinksInPath().standardizedFileURL.path == url.standardizedFileURL.path,
               let meta = try? url.resourceValues(forKeys:[.isRegularFileKey,.isDirectoryKey,.isSymbolicLinkKey,.isAliasFileKey,.isPackageKey]),
               meta.isSymbolicLink != true, meta.isAliasFile != true, meta.isPackage != true,
               a.folder ? meta.isDirectory == true : meta.isRegularFile == true else { return nil }
         return url
+    }
+    // Large selections can involve thousands of filesystem checks. Leave the
+    // main thread available, and only replace the clipboard for a complete set.
+    private func copy(ids: [String], text: String?, reply: @escaping Reply) {
+        guard !ids.isEmpty else { reply(nil,"请先选择文件"); return }
+        copySequence += 1
+        let request = copySequence, previous = clipboard.changeCount
+        let records = byID, revision = snapshot?.revision, directory = root
+        DispatchQueue.global(qos:.userInitiated).async {
+            let urls = ids.compactMap { records[$0] }.compactMap { Self.url(for:$0) }
+            DispatchQueue.main.async {
+                guard request == self.copySequence else { reply(nil,"已取消上次复制"); return }
+                guard directory == self.root, revision == self.snapshot?.revision, urls.count == ids.count
+                else { reply(nil,"有文件已变动，刷新后再试"); return }
+                let board = self.clipboard
+                guard previous == board.changeCount else { reply(nil,"剪贴板内容已更新，请重新复制"); return }
+                board.clearContents()
+                let copied = text.map { board.setString($0,forType:.string) } ?? board.writeObjects(urls.map { $0 as NSURL })
+                if copied { reply(true,nil) } else { reply(nil,"无法写入剪贴板"); return }
+            }
+        }
     }
     private func preview(_ file: Artifact, url:URL, large: Bool, reply:@escaping Reply) {
         let edge = large ? 1900 : 680
@@ -201,7 +254,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
             guard let data = req["data"] as? String, data.utf8.count < 2_000_000 else { reply(nil,"本地收藏记录过大"); return }
             prefs.set(data,forKey:"libraryState")
             reply(true,nil)
-        case "scan": scan(reply)
+        case "scan": scan(revision:req["revision"] as? String,reply:reply)
         case "source":
             if req["reset"] as? Bool == true {
                 prefs.removeObject(forKey:"sourcePath")
@@ -221,36 +274,20 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
             }
         case "text":
             guard let text = req["text"] as? String, !text.isEmpty else { reply(nil,"没有可以复制的内容"); return }
-            NSPasteboard.general.clearContents()
-            guard NSPasteboard.general.setString(text,forType:.string) else { reply(nil,"无法写入剪贴板"); return }
-            reply(true,nil)
+            copy(ids:req["ids"] as? [String] ?? [],text:text,reply:reply)
         case "files":
-            let ids = req["ids"] as? [String] ?? []
-            let urls = ids.compactMap { byID[$0] }.compactMap { url(for:$0) }.map { $0 as NSURL }
-            guard !urls.isEmpty, urls.count == ids.count else { reply(nil,"有文件已被移走，刷新后再试"); return }
-            NSPasteboard.general.clearContents()
-            if NSPasteboard.general.writeObjects(urls) { reply(true,nil) } else { reply(nil,"无法复制文件"); return }
+            copy(ids:req["ids"] as? [String] ?? [],text:nil,reply:reply)
         case "drag":
             if let event = NSApp.currentEvent, event.type == .leftMouseDown || event.type == .leftMouseDragged { window.performDrag(with:event) }
             reply(true,nil)
         default:
-            guard let id = req["id"] as? String, let file = byID[id], let link = url(for:file) else { reply(nil,"找不到原文件，请刷新资料库"); return }
+            guard let id = req["id"] as? String, let file = byID[id], let link = Self.url(for:file) else { reply(nil,"找不到原文件，请刷新资料库"); return }
             switch op {
             case "excerpt":
                 guard file.kind == "doc" || file.kind == "code" else { reply(nil,"不支持该格式"); return }
                 DispatchQueue.global(qos:.userInitiated).async {
-                    var result = ""
-                    var cut = false
-                    let fd = open(link.path,O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
-                    if fd >= 0 {
-                        let handle = FileHandle(fileDescriptor:fd,closeOnDealloc:true)
-                        if let data = try? handle.read(upToCount: 65537), !data.contains(0) {
-                            cut = data.count > 65536
-                            result = String(decoding:data.prefix(65536),as:UTF8.self)
-                        }
-                        try? handle.close()
-                    }
-                    let response:[String:Any] = ["text":result,"cut":cut]
+                    let result = Lettering.excerpt(link)
+                    let response:[String:Any] = ["text":result.text,"cut":result.cut]
                     DispatchQueue.main.async { reply(response,nil) }
                 }
             case "read":

@@ -55,7 +55,10 @@ async function fakePage(browser,settings={}) {
       if(id===ids(13))throw Error('静态封面不可用')
       if(id===ids(11))return ''
       return parseInt(id,16)%2===1?first:second
-    case 'read':return id===ids(2)?state.ocr:''
+    case 'excerpt':return {text:state.text?.[id]||'',cut:false}
+    case 'read':
+      if(state.readDelay)await new Promise(r=>setTimeout(r,state.readDelay))
+      return id===ids(2)?state.ocr:state.text?.[id]||''
     case 'open':return 'opened'
     case 'source':return state.source
     default:return true
