@@ -417,12 +417,14 @@ fn edited_files(
         if rel.components().count() != 4 || name(parent) != "outputs" || !eligible(path) {
             return None;
         }
-        pending.insert(path.to_str()?);
+        // A Windows notification and read_dir can spell the same path with
+        // different separators. Compare components without folding case.
+        pending.insert(path.as_path());
     }
     let mut edits = Vec::with_capacity(paths.len());
     let mut checked = HashSet::new();
     for (i, item) in old.iter().enumerate() {
-        if !pending.remove(item.path.as_str()) {
+        if !pending.remove(Path::new(&item.path)) {
             continue;
         }
         if item.folder || item.kind == "web" || item.identity.is_none() {

@@ -118,6 +118,16 @@ impl Session {
         let base = previous
             .as_ref()
             .filter(|s| s.revision == req.revision && s.scope == req.scope);
+        #[cfg(test)]
+        if req.delta && !req.revision.is_empty() {
+            eprintln!(
+                "Scan input: watcher={}, current={}, full={}, changes={:?}",
+                monitor.is_some(),
+                base.is_some(),
+                req.full,
+                batch.as_ref().map(|paths| paths.len())
+            );
+        }
         let mut partial = None;
         let mut relink = false;
         if let (Some(paths), Some(old)) = (

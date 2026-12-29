@@ -713,6 +713,15 @@ fn delta(s: &Session, revision: &Value) -> Value {
     .unwrap()
 }
 
+// A watcher can deliver trailing notifications for fixture creation after the
+// first scan. Finish startup before measuring an isolated metadata change.
+fn stable_revision(s: &Session, first: &Value) -> Value {
+    let revision = first["revision"].clone();
+    assert_eq!(first["unreadable"], 0, "{first}");
+    assert_eq!(delta(s, &revision)["unchanged"], true);
+    revision
+}
+
 #[test]
 fn live_metadata_detects_first_header_ambiguity_archive_and_removal() {
     let f = Fixture::new();
@@ -721,7 +730,7 @@ fn live_metadata_detects_first_header_ambiguity_archive_and_removal() {
     let first = delta(&s, &json!(""));
     let initial: Vec<Value> = serde_json::from_str(first["items"].as_str().unwrap()).unwrap();
     assert_eq!(initial[0]["thread"], "");
-    let mut rev = first["revision"].clone();
+    let mut rev = stable_revision(&s, &first);
     let mut check = |expected: &str, changed: bool| {
         catalog::take_info_calls();
         let reply = delta(&s, &rev);
@@ -779,11 +788,15 @@ fn live_metadata_titles_are_independent_of_file_reads() {
     let row = |title: &str| json!({"id":id,"thread_name":title}).to_string();
     fs::write(&index, row("画册")).unwrap();
     let s = Session::new(f.profile());
-    let mut rev = delta(&s, &json!(""))["revision"].clone();
+    let mut rev = stable_revision(&s, &delta(&s, &json!("")));
     let mut check = |name: Option<&str>| {
         catalog::take_info_calls();
         let reply = delta(&s, &rev);
-        assert_eq!(catalog::take_info_calls(), 0);
+        assert_eq!(
+            catalog::take_info_calls(),
+            0,
+            "title change {name:?}: {reply}"
+        );
         if let Some(name) = name {
             let items = reply["updated"].as_array().unwrap();
             assert_eq!(items.len(), 3);
@@ -843,7 +856,24 @@ fn live_metadata_plain_edit_reads_only_touched_files() {
     let next = catalog::update(&f.root, true, "both", &old, &paths.clone().into())
         .unwrap()
         .unwrap();
-    assert_eq!(catalog::take_info_calls(), paths.len());
+    assert_eq!(
+        catalog::take_info_calls(),
+        paths.len(),
+        "in-place file updates"
+    );
+    #[cfg(windows)]
+    {
+        // Exercise the opposite spelling to the watcher as well as mixed input.
+        let alternate = paths
+            .iter()
+            .map(|path| PathBuf::from(path.to_str().unwrap().replace('\\', "/")))
+            .collect();
+        let again = catalog::update(&f.root, true, "both", &old, &alternate)
+            .unwrap()
+            .unwrap();
+        assert_eq!(catalog::take_info_calls(), paths.len());
+        assert_eq!(again.items, next.items);
+    }
     assert_eq!(next.items, scan());
     // A replaced file needs the conservative project path, even with the same name.
     let other = f.file("replacement.md", "替换");
