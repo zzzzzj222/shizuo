@@ -167,7 +167,7 @@ fn isolated_upgrade_and_atomic_profiles_preserve_the_last_good_write() {
         .unwrap()
     };
     let mut profiles = create();
-    let first = profiles.load(&f.root).unwrap();
+    let first = profiles.load().unwrap();
     assert_eq!(first["prefs"], old);
     let id = first["profile"].as_str().unwrap();
     let new = json!({"draft":"最后一个字","note":{"id":"海".repeat(700000)}}).to_string();
@@ -283,4 +283,50 @@ fn native_png_and_searchable_pdf_render_without_opening_another_app() {
             assert!(result["text"].as_str().unwrap().contains("SHIZUO 2026"));
         }
     }
+}
+
+#[test]
+fn records_changed_outside_the_app_and_malformed_notes_are_preserved() {
+    let f = Fixture::new();
+    let mut a = f.profile();
+    let mut b = f.profile();
+    let start = a.load().unwrap();
+    let id = start["profile"].as_str().unwrap();
+    let stored = f.home.join("data/Libraries").join(format!("{id}.json"));
+    b.load().unwrap();
+    a.save(id, r#"{"draft":"新版草稿"}"#).unwrap();
+    assert!(b.save(id, "{}").is_err());
+    assert!(b.select(f.root.clone()).is_err());
+    assert_eq!(
+        fs::read_to_string(&stored).unwrap(),
+        r#"{"draft":"新版草稿"}"#
+    );
+    let invalid = r#"{"draft":"保留手写笔记","note":{"invalid":12}}"#;
+    fs::write(&stored, invalid).unwrap();
+    assert!(a.save(id, "{}").is_err());
+    let mut restart = f.profile();
+    assert!(restart.load().is_err());
+    assert!(restart.save(id, "{}").is_err());
+    assert_eq!(fs::read_to_string(&stored).unwrap(), invalid);
+}
+
+#[cfg(windows)]
+#[test]
+fn mixed_windows_separators_and_drive_case_share_one_profile() {
+    let f = Fixture::new();
+    let mut profiles = f.profile();
+    let record = profiles.load().unwrap();
+    let id = record["profile"].as_str().unwrap();
+    let root = f.root.to_str().unwrap();
+    let mut alternate = root.replace('\\', "/");
+    alternate[..1].make_ascii_lowercase();
+    assert_eq!(profile_key(root), id);
+    assert_eq!(profile_key(&alternate), id);
+    profiles
+        .save(id, r#"{"draft":"不同分隔符，同一个库"}"#)
+        .unwrap();
+    assert_eq!(
+        profiles.select(PathBuf::from(alternate)).unwrap()["prefs"],
+        r#"{"draft":"不同分隔符，同一个库"}"#
+    );
 }

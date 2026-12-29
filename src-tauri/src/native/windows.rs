@@ -6,6 +6,7 @@ use crate::{
 use ::windows::{
     core::{w, Interface, HSTRING, PCWSTR},
     Data::Pdf::{PdfDocument, PdfPageRenderOptions},
+    Globalization::Language,
     Graphics::Imaging::BitmapDecoder,
     Media::Ocr::OcrEngine,
     Storage::{
@@ -70,7 +71,13 @@ fn local_volume(root: &str) -> bool {
     matches!(unsafe { GetDriveTypeW(&HSTRING::from(drive)) }, 2 | 3 | 6)
 }
 pub fn profile_tag(path: &str) -> String {
-    path.to_owned()
+    // Windows accepts both separators, including in a single path. Keep
+    // casing for case-sensitive directories, normalizing only the drive.
+    let mut tag = path.replace('/', "\\");
+    if tag.as_bytes().get(1) == Some(&b':') && tag.as_bytes()[0].is_ascii_alphabetic() {
+        tag[..1].make_ascii_uppercase();
+    }
+    tag
 }
 pub fn info(path: &Path, root: &str) -> Option<Info> {
     let meta = fs::symlink_metadata(path).ok()?;
@@ -303,8 +310,11 @@ pub fn preview(path: &Path, edge: u32) -> Option<String> {
 }
 fn recognize(path: &Path) -> Option<String> {
     let _apartment = Apartment::start()?;
+    // An English-only system engine may return nonempty Latin guesses for
+    // Chinese artwork. In that case use the bundled bilingual recognizer.
+    let chinese = Language::CreateLanguage(&HSTRING::from("zh-Hans")).ok()?;
+    let engine = OcrEngine::TryCreateFromLanguage(&chinese).ok()?;
     let file = storage_file(path)?;
-    let engine = OcrEngine::TryCreateFromUserProfileLanguages().ok()?;
     let stream = file.OpenReadAsync().ok()?.join().ok()?;
     let decoder = BitmapDecoder::CreateAsync(&stream).ok()?.join().ok()?;
     let max = OcrEngine::MaxImageDimension().ok()?.min(4096);

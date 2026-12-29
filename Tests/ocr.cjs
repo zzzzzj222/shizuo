@@ -37,20 +37,31 @@ const config=require('../src-tauri/tauri.conf.json')
      {platform:'windows',path:'C:\\Demo',prefs:'{}'}:{items:'[]',path:'C:\\Demo'}}}})
    await p.goto(url)
    assert(!calls.some(c=>c.startsWith('/ocr/')))
-   const answer=await p.evaluate(async()=>{
+   const answer=await p.evaluate(async testChinese=>{
      const c=document.createElement('canvas')
      c.width=1000;c.height=210
      const g=c.getContext('2d')
      g.fillStyle='white';g.fillRect(0,0,c.width,c.height)
      g.fillStyle='black';g.font='bold 98px Arial';g.fillText('SHIZUO 2026',55,137)
-     const v=await recognizeLocal(c.toDataURL('image/png'))
+     const english=await recognizeLocal(c.toDataURL('image/png'))
+     let chinese
+     if(testChinese){
+       c.width=960;c.height=180
+       g.fillStyle='white';g.fillRect(0,0,c.width,c.height)
+       g.fillStyle='black';g.font='bold 56px "PingFang SC", sans-serif';g.fillText('海上航线 2026',45,104)
+       const pixels=c.toDataURL('image/png')
+       window.__TAURI__.core.invoke=async()=>({status:'localOcr',image:pixels})
+       prefs.ocr=true
+       chinese=await readForSearch({id:'fixture',kind:'image'})
+     }
      stopLocalOcr()
-     return v
-   })
+     return {english,chinese}
+   },process.platform==='darwin')
    const requests=calls.filter(a=>a.startsWith('/ocr/'))
    console.log('Local OCR',answer,requests,errors)
    assert.deepEqual(errors,[])
-   assert.match(answer.text,/2026/)
+   assert.match(answer.english.text,/2026/)
+   if(process.platform==='darwin')assert.match(answer.chinese.text,/海上航线/)
    for(const lang of ['eng','chi_sim'])assert(requests.includes('/ocr/'+lang+'.traineddata'))
    console.log('PASS Windows offline OCR and no external requests')
  }finally{await browser.close();server.close();fs.rmSync(folder,{recursive:true,force:true})}

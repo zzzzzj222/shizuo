@@ -123,8 +123,14 @@ function showSearchProgress(){
 async function readForSearch(a){
   try{
     const response=await api('read',{id:a.id})
-    if(typeof response==='string')return {text:response,status:response?'ok':'empty'}
-    if(response&&typeof response.text==='string')return response
+    const result=typeof response==='string'?{text:response,status:response?'ok':'empty'}:response
+    if(typeof result?.text==='string'){
+      if(!onWindows||a.kind!=='image')return result
+      // Both Windows recognizers may insert a word boundary between each
+      // Chinese character. Keep Latin spacing and original line boundaries.
+      const text=result.text.replace(/(\p{Script=Han})[ \t\u00A0\u3000]+(?=\p{Script=Han})/gu,'$1')
+      return {...result,text}
+    }
   }catch{}
   return {text:'',status:'failed'}
 }

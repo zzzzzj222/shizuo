@@ -161,10 +161,7 @@ impl Session {
     }
     pub fn run(&self, req: Request) -> Result<Value> {
         match req.op.as_str() {
-            "load" => {
-                let book = self.lock()?;
-                book.profiles.load(&book.profiles.root)
-            }
+            "load" => self.lock()?.profiles.load(),
             "save" => {
                 self.lock()?.profiles.save(&req.profile, &req.data)?;
                 Ok(json!(true))

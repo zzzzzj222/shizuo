@@ -9,7 +9,7 @@ const suite=async()=>{
     const examples=files.map(f=>({...f,path:f.path.replace('/Users/fixture/Documents/Codex',location).replaceAll('/','\\')}))
     const doc={...examples[13],name:'样稿 2026.md',path:examples[13].path.replace(examples[13].name,'样稿 2026.md'),ext:'md'}
     examples[13]=doc
-    const {page:p,seen,errors}=await fakePage(browser,{location,platform:'windows',version:'2.0.0',files:examples,text:{[doc.id]:'真实的本地文字'}})
+    const {page:p,state,seen,errors}=await fakePage(browser,{location,platform:'windows',version:'2.0.0',files:examples,text:{[doc.id]:'真实的本地文字'}})
     const loc=s=>p.locator(s),key=k=>p.keyboard.press(k)
     const shot=async label=>{
       if(process.env.SHIZUO_SHOTS)await p.screenshot({path:path.join(process.env.SHIZUO_SHOTS,label+'.png')})
@@ -66,6 +66,18 @@ const suite=async()=>{
       await shot('windows-tray-'+width)
       await key('Escape')
     }
+    state.ocr={status:'ok',text:'海上 航 线 2026\n夏　日海报 BLUE SKY\n山\n海'}
+    await key('Control+,')
+    await loc('#ocr').click()
+    await key('Escape')
+    await key('Control+f')
+    await loc('#q').fill('海上航线')
+    await p.waitForFunction(()=>displays.length===1&&terms[0]==='海上航线')
+    assert.equal(await loc('.meta mark').textContent(),'海上航线')
+    await loc('.hit').click()
+    const recognized=await loc('#ocrSlot pre').textContent()
+    assert.equal(recognized,'海上航线 2026\n夏日海报 BLUE SKY\n山\n海')
+    console.log('PASS Windows Chinese word matching with Latin spacing and line breaks preserved')
     assert.deepEqual(errors,[])
     console.log('PASS Windows paths, spaces, groups, Explorer, Ctrl shortcuts, preview, prompt, appearance and layouts')
   }finally{await browser.close()}
